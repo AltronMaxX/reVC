@@ -34,6 +34,9 @@ void ModLoader_Init();
 void ModLoader_Shutdown();
 void ModLoader_Tick();
 
+// A matching active stock-radio replacement (UTF-8 absolute path), or null.
+const char* ModLoader_ResolveRadio(const char* stockPath);
+
 void ModLoader_PlayMovieInWindow_Logo(int, const char*);
 void ModLoader_PlayMovieInWindow_GTAtitles(int, const char*);
 int32_t ModLoader_GtaDat(const char* file, const char* mode);

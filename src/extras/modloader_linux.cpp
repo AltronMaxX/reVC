@@ -185,6 +185,11 @@ bool ModLoader_SetMenuEnabled(const std::string& id, bool enabled)
     return State().initialized && State().index.SetMenuEnabled(id, enabled);
 }
 
+const char* ModLoader_ResolveRadio(const char* stockPath)
+{
+    return State().initialized ? State().index.ResolveRadio(stockPath) : nullptr;
+}
+
 // Immutable startup index: install/remove mods and change profiles with the
 // game closed. Avoid reallocating path storage while async reads are running.
 void ModLoader_Tick() {}

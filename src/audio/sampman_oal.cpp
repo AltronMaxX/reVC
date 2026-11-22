@@ -59,6 +59,9 @@
 #include "Frontend.h"
 #include "MusicManager.h"
 #include "Timer.h"
+#if defined(MODLOADER) && defined(AUDIO_OAL_USE_MPG123) && defined(AUDIO_CACHE)
+#include "modloader.h"
+#endif
 #ifdef AUDIO_OAL_USE_OPUS
 #include <opusfile.h>
 #endif
@@ -937,29 +940,39 @@ cSampleManager::Initialise(void)
 	}
 
 #ifdef AUDIO_CACHE
+	bool stockCacheLoaded = false;
+	bool radioReplacements = false;
 	FILE *cacheFile = fcaseopen("audio\\sound.cache", "rb");
 	if(cacheFile) {
-		debug("Loadind audio cache (If game crashes around here, then your cache is corrupted, remove audio/sound.cache)\n");
-		fread(nStreamLength, sizeof(uint32), TOTAL_STREAMED_SOUNDS, cacheFile);
+		stockCacheLoaded = fread(nStreamLength, sizeof(uint32), TOTAL_STREAMED_SOUNDS, cacheFile) == TOTAL_STREAMED_SOUNDS;
 		fclose(cacheFile);
-	} else {
-		debug("Cannot load audio cache\n");
+	}
+	if (!stockCacheLoaded)
+		for (auto& length : nStreamLength) length = 0;
 #endif
 
-		for(int32 i = 0; i < TOTAL_STREAMED_SOUNDS; i++) {
-			if(aStream[0] && (
-#ifdef PS2_AUDIO_PATHS
-			                     aStream[0]->Open(PS2StreamedNameTable[i], IsThisTrackAt16KHz(i) ? 16000 : 32000) ||
-#endif
-			                     aStream[0]->Open(StreamedNameTable[i], IsThisTrackAt16KHz(i) ? 16000 : 32000))) {
-				uint32 tatalms = aStream[0]->GetLengthMS();
-				aStream[0]->Close();
-
-				nStreamLength[i] = tatalms;
-			} else
-				USERERROR("Can't open '%s'\n", StreamedNameTable[i]);
-		}
+	for(int32 i = 0; i < TOTAL_STREAMED_SOUNDS; i++) {
 #ifdef AUDIO_CACHE
+		bool replacement = false;
+#if defined(MODLOADER) && defined(AUDIO_OAL_USE_MPG123)
+		replacement = ModLoader_ResolveRadio(StreamedNameTable[i]) != nullptr;
+		radioReplacements |= replacement;
+#endif
+		if (stockCacheLoaded && !replacement) continue;
+#endif
+		if(aStream[0] && (
+#ifdef PS2_AUDIO_PATHS
+			aStream[0]->Open(PS2StreamedNameTable[i], IsThisTrackAt16KHz(i) ? 16000 : 32000) ||
+#endif
+			aStream[0]->Open(StreamedNameTable[i], IsThisTrackAt16KHz(i) ? 16000 : 32000))) {
+			nStreamLength[i] = aStream[0]->GetLengthMS();
+			aStream[0]->Close();
+		} else
+			USERERROR("Can't open '%s'\n", StreamedNameTable[i]);
+	}
+#ifdef AUDIO_CACHE
+	// Never persist lengths of modded radio tracks in the stock cache.
+	if (!stockCacheLoaded && !radioReplacements) {
 		cacheFile = fcaseopen("audio\\sound.cache", "wb");
 		if(cacheFile) {
 			debug("Saving audio cache\n");

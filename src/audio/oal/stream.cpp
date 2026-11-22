@@ -15,6 +15,12 @@
 #endif
 #ifdef AUDIO_OAL_USE_MPG123
 #include <mpg123.h>
+#ifdef MODLOADER
+#include "modloader.h"
+#ifdef _WIN32
+#include <filesystem>
+#endif
+#endif
 #endif
 #ifdef AUDIO_OAL_USE_OPUS
 #include <opusfile.h>
@@ -640,25 +646,26 @@ public:
 
 class CADFFile : public CMP3File
 {
+	FILE* m_file = nullptr;
+	bool m_pathIsUtf8;
+
 	static ssize_t r_read(void* fh, void* buf, size_t size)
 	{
-		size_t bytesRead = fread(buf, 1, size, (FILE*)fh);
-		uint8* _buf = (uint8*)buf;
-		for (size_t i = 0; i < size; i++)
-			_buf[i] ^= 0x22;
+		auto* file = static_cast<FILE*>(fh);
+		const size_t bytesRead = fread(buf, 1, size, file);
+		if (bytesRead == 0 && ferror(file)) return -1;
+		auto* bytes = static_cast<uint8*>(buf);
+		for (size_t i = 0; i < bytesRead; i++)
+			bytes[i] ^= 0x22;
 		return bytesRead;
 	}
 	static off_t r_seek(void* fh, off_t pos, int seekType)
 	{
-		fseek((FILE*)fh, pos, seekType);
-		return ftell((FILE*)fh);
-	}
-	static void r_close(void* fh)
-	{
-		fclose((FILE*)fh);
+		auto* file = static_cast<FILE*>(fh);
+		return fseek(file, pos, seekType) == 0 ? ftell(file) : -1;
 	}
 public:
-	CADFFile(const char* path)
+	explicit CADFFile(const char* path, bool pathIsUtf8 = false) : m_pathIsUtf8(pathIsUtf8)
 	{
 		m_pMH = mpg123_new(nil, nil);
 		if (m_pMH)
@@ -676,7 +683,24 @@ public:
 		}
 	}
 
-	void FileOpen()
+	~CADFFile() override
+	{
+		// mpg123 borrows the file; release it even if the decoder open failed.
+		if (m_file) {
+			mpg123_close(m_pMH);
+			fclose(m_file);
+		}
+	}
+
+	bool HasUsableRadioLength()
+	{
+		if (!IsOpened() || !m_nRate) return false;
+		const auto samples = mpg123_length(m_pMH);
+		return samples > 0 && uint64(samples) <= INT32_MAX &&
+			uint64(samples) * 1000 >= m_nRate;
+	}
+
+	void FileOpen() override
 	{
 		if(!m_bFileNotOpenedYet) return;
 
@@ -684,10 +708,16 @@ public:
 		int channels = 0;
 		int encoding = 0;
 
-		FILE *f = fopen(m_pPath, "rb");
-
-		m_bOpened = f && mpg123_replace_reader_handle(m_pMH, r_read, r_seek, r_close) == MPG123_OK
-			&& mpg123_open_handle(m_pMH, f) == MPG123_OK && mpg123_getformat(m_pMH, &rate, &channels, &encoding) == MPG123_OK;
+#if defined(_WIN32) && defined(MODLOADER)
+		if (m_pathIsUtf8) m_file = _wfopen(std::filesystem::u8path(m_pPath).c_str(), L"rb");
+		else
+#else
+		(void)m_pathIsUtf8;
+#endif
+			m_file = fopen(m_pPath, "rb");
+		m_bOpened = m_file && mpg123_replace_reader_handle(m_pMH, r_read, r_seek, nullptr) == MPG123_OK
+			&& mpg123_open_handle(m_pMH, m_file) == MPG123_OK
+			&& mpg123_getformat(m_pMH, &rate, &channels, &encoding) == MPG123_OK;
 
 		m_nRate = rate;
 		m_nChannels = channels;
@@ -1273,7 +1303,7 @@ CStream::CStream(ALuint *sources, ALuint (&buffers)[NUM_STREAMBUFFERS]) :
 
 bool CStream::Open(const char* filename, uint32 overrideSampleRate)
 {
-	if (IsOpened()) return false;
+	if (IsOpened() || !filename || strlen(filename) >= sizeof(m_aFilename)) return false;
 
 #ifdef MULTITHREADED_AUDIO
 	std::unique_lock<std::mutex> lock(m_mutex);
@@ -1294,6 +1324,10 @@ bool CStream::Open(const char* filename, uint32 overrideSampleRate)
 #if !defined(_WIN32)
 	char *real = casepath(filename);
 	if (real) {
+		if (strlen(real) >= sizeof(m_aFilename)) {
+			free(real);
+			return false;
+		}
 		strcpy(m_aFilename, real);
 		free(real);
 	} else {
@@ -1305,22 +1339,37 @@ bool CStream::Open(const char* filename, uint32 overrideSampleRate)
 		
 	DEV("Stream %s\n", m_aFilename);
 
-	if (!strcasecmp(&m_aFilename[strlen(m_aFilename) - strlen(".wav")], ".wav"))
+	const char* extension = strrchr(m_aFilename, '.');
+	if (!extension) return false;
+	if (!strcasecmp(extension, ".wav"))
 #ifdef AUDIO_OAL_USE_SNDFILE
 		m_pSoundFile = new CSndFile(m_aFilename);
 #else
 		m_pSoundFile = new CWavFile(m_aFilename);
 #endif
 #ifdef AUDIO_OAL_USE_MPG123
-	else if (!strcasecmp(&m_aFilename[strlen(m_aFilename) - strlen(".mp3")], ".mp3"))
+	else if (!strcasecmp(extension, ".mp3"))
 		m_pSoundFile = new CMP3File(m_aFilename);
-	else if (!strcasecmp(&m_aFilename[strlen(m_aFilename) - strlen(".adf")], ".adf"))
-		m_pSoundFile = new CADFFile(m_aFilename);
+	else if (!strcasecmp(extension, ".adf")) {
+#ifdef MODLOADER
+		if (const char* replacement = ModLoader_ResolveRadio(filename)) {
+			auto* radio = new CADFFile(replacement, true);
+			if (radio->HasUsableRadioLength()) m_pSoundFile = radio;
+			else {
+				delete radio;
+				m_pSoundFile = nullptr;
+				fprintf(stderr, "[modloader] Invalid radio replacement for %s; using stock audio.\n", filename);
+			}
+		}
+		if (!m_pSoundFile)
 #endif
-	else if (!strcasecmp(&m_aFilename[strlen(m_aFilename) - strlen(".vb")], ".VB"))
+			m_pSoundFile = new CADFFile(m_aFilename);
+	}
+#endif
+	else if (!strcasecmp(extension, ".VB"))
 		m_pSoundFile = new CVbFile(m_aFilename, overrideSampleRate);
 #ifdef AUDIO_OAL_USE_OPUS
-	else if (!strcasecmp(&m_aFilename[strlen(m_aFilename) - strlen(".opus")], ".opus"))
+	else if (!strcasecmp(extension, ".opus"))
 		m_pSoundFile = new COpusFile(m_aFilename);
 #endif
 	else 
@@ -1346,6 +1395,8 @@ bool CStream::Open(const char* filename, uint32 overrideSampleRate)
 #endif
 		return true;
 	}
+	delete m_pSoundFile;
+	m_pSoundFile = nullptr;
 	return false;
 }
 

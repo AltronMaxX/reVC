@@ -13,6 +13,7 @@
 #include "modloader_reVC.h"
 #include "mod_menu.h"
 #include "mod_menu_storage.h"
+#include "modloader_folder.h"
 #include "Streaming.h"
 #include "Directory.h"
 #include "CdStream.h"
@@ -47,6 +48,14 @@ modloader_reVC_t modloader_reVC_share = {};
 std::string previousEnvironment;
 bool environmentChanged, environmentExisted;
 std::filesystem::path menuStatePath;
+#if defined(AUDIO_OAL) && defined(AUDIO_OAL_USE_MPG123)
+ModLoaderFolder::Index& RadioIndex()
+{
+    static ModLoaderFolder::Index index;
+    return index;
+}
+bool radioIndexReady;
+#endif
 
 using VisitMods = int (__cdecl*)(void (__cdecl*)(void*, const char*, const char*, unsigned), void*);
 
@@ -311,12 +320,20 @@ void ModLoader_Init()
     const DWORD written = GetFullPathNameW(L"modloader.asi", required, &path[0], nullptr);
     if (!written || written >= required) return;
     path.resize(written);
+    const auto gameRoot = std::filesystem::path(path).parent_path();
+#if defined(AUDIO_OAL) && defined(AUDIO_OAL_USE_MPG123)
+    // Built into the game: the optional Windows loader has no ADF plugin.
+    const auto rootUtf8 = gameRoot.generic_u8string();
+    radioIndexReady = RadioIndex().Scan(
+        std::string(reinterpret_cast<const char*>(rootUtf8.data()), rootUtf8.size()),
+        ModLoaderFolder::ScanMode::RadioOnly);
+#endif
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
     if (!ModuleImage(path.c_str()).HasBootstrap()) {
         fprintf(stderr, "[modloader] Ignoring incompatible ASI: expected a matching-architecture reVC build.\n");
         return;
     }
-    menuStatePath = std::filesystem::path(path).parent_path() / L"modloader" / L".revc-disabled";
+    menuStatePath = gameRoot / L"modloader" / L".revc-disabled";
 
     const DWORD oldLength = GetEnvironmentVariableA("MODLOADER_REVC", nullptr, 0);
     environmentExisted = oldLength != 0;
@@ -377,25 +394,64 @@ void ModLoader_Tick()
 bool ModLoader_GetMenuRows(std::vector<ModMenu::ResourceRow>& rows)
 {
     rows.clear();
-    if (!callbacksActive.load(std::memory_order_acquire) || !hModLoader) return true;
-    const auto visit = reinterpret_cast<VisitMods>(GetProcAddress(hModLoader, "modloader_VisitReVCMods"));
-    if (!visit) return false; // Old package: an unknown count is not zero.
-    MenuRows snapshot;
-    snapshot.stateReadable = !menuStatePath.empty() && ModMenu::ReadDisabled(menuStatePath, snapshot.nextDisabled);
-    if (visit(ReceiveMenuRow, &snapshot) != 1 || snapshot.failed) return false;
-    rows.swap(snapshot.rows);
-    return true;
+    bool complete = true;
+    if (callbacksActive.load(std::memory_order_acquire) && hModLoader) {
+        const auto visit = reinterpret_cast<VisitMods>(GetProcAddress(hModLoader, "modloader_VisitReVCMods"));
+        if (visit) {
+            MenuRows snapshot;
+            snapshot.stateReadable = !menuStatePath.empty() && ModMenu::ReadDisabled(menuStatePath, snapshot.nextDisabled);
+            complete = visit(ReceiveMenuRow, &snapshot) == 1 && !snapshot.failed;
+            if (complete) rows.swap(snapshot.rows);
+        } else complete = false; // Old package: an unknown count is not zero.
+    }
+#if defined(AUDIO_OAL) && defined(AUDIO_OAL_USE_MPG123)
+    std::vector<ModMenu::ResourceRow> radio;
+    if (radioIndexReady && RadioIndex().GetMenuRows(radio)) {
+        std::map<std::string, std::size_t> byId;
+        for (std::size_t i = 0; i < rows.size(); ++i) byId.emplace(rows[i].id, i);
+        for (auto& row : radio) {
+            const auto result = byId.emplace(row.id, rows.size());
+            if (result.second) rows.push_back(std::move(row));
+            else {
+                auto& combined = rows[result.first->second];
+                combined.loaded |= row.loaded;
+                combined.enabled |= row.enabled;
+                combined.manageable &= row.manageable;
+                combined.pending |= row.pending;
+            }
+        }
+    }
+#endif
+    return complete;
 }
 
 bool ModLoader_SetMenuEnabled(const std::string& id, bool enabled)
 {
-    if (menuStatePath.empty()) return false;
     std::vector<ModMenu::ResourceRow> rows;
-    if (!ModLoader_GetMenuRows(rows)) return false;
+    ModLoader_GetMenuRows(rows);
     const auto row = std::find_if(rows.begin(), rows.end(), [&id](const ModMenu::ResourceRow& candidate) {
         return candidate.id == id && candidate.manageable;
     });
-    return row != rows.end() && ModMenu::SetEnabled(menuStatePath, id, enabled);
+    if (row == rows.end()) return false;
+#if defined(AUDIO_OAL) && defined(AUDIO_OAL_USE_MPG123)
+    if (radioIndexReady) {
+        std::vector<ModMenu::ResourceRow> radio;
+        if (RadioIndex().GetMenuRows(radio) &&
+            std::any_of(radio.begin(), radio.end(), [&id](const ModMenu::ResourceRow& entry) { return entry.id == id; }))
+            return RadioIndex().SetMenuEnabled(id, enabled);
+    }
+#endif
+    return !menuStatePath.empty() && ModMenu::SetEnabled(menuStatePath, id, enabled);
+}
+
+const char* ModLoader_ResolveRadio(const char* stockPath)
+{
+#if defined(AUDIO_OAL) && defined(AUDIO_OAL_USE_MPG123)
+    return radioIndexReady ? RadioIndex().ResolveRadio(stockPath) : nullptr;
+#else
+    (void)stockPath;
+    return nullptr;
+#endif
 }
 
 bool ModLoader_StopCdStreamThread()

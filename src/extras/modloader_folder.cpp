@@ -319,6 +319,33 @@ void Select(std::map<std::string, File>& index, const std::string& key, const Fi
     if (previous == index.end() || previous->second.priority <= file.priority) index[key] = file;
 }
 
+static constexpr const char* RadioNames[] = {
+    "wild.adf", "flash.adf", "kchat.adf", "fever.adf", "vrock.adf",
+    "vcpr.adf", "espant.adf", "emotion.adf", "wave.adf"
+};
+constexpr size_t AudioPrefixLength = sizeof("audio/") - 1;
+// The ADF reader uses fseek/ftell with a signed long on Windows.
+constexpr uint64_t MaxRadioBytes = (std::numeric_limits<int32_t>::max)();
+
+const char* RadioName(const std::string& key, bool allowLoose)
+{
+    const bool underAudio = key.compare(0, AudioPrefixLength, "audio/") == 0;
+    if (!underAudio && !allowLoose) return nullptr;
+    for (const char* name : RadioNames)
+        if (key.compare(underAudio ? AudioPrefixLength : 0, std::string::npos, name) == 0) return name;
+    return nullptr;
+}
+
+void SelectRadio(std::map<std::string, File>& index, const char* name, const File& file, bool exact)
+{
+    const auto previous = index.find(name);
+    // Same-priority files under Audio take precedence over loose files.
+    if (previous == index.end() || previous->second.priority < file.priority ||
+        (previous->second.priority == file.priority &&
+            (exact || Fold(previous->second.relative).compare(0, AudioPrefixLength, "audio/") != 0)))
+        index[name] = file;
+}
+
 bool IsResource(const std::string& key)
 {
     // Count indexed resource packs, not documentation-only or empty folders.
@@ -338,12 +365,13 @@ void Index::Clear()
 {
     filesByPath_.clear();
     filesByName_.clear();
+    radioByName_.clear();
     menuRows_.clear();
     root_.clear();
     modloaderRoot_.clear();
 }
 
-bool Index::Scan(const std::string& gameRoot)
+bool Index::Scan(const std::string& gameRoot, ScanMode mode)
 {
     Clear();
     if (gameRoot.empty()) { Warn("Invalid game directory", gameRoot); return false; }
@@ -396,11 +424,12 @@ bool Index::Scan(const std::string& gameRoot)
         const bool canIdentify = ModMenu::IsValidId(id);
         ModMenu::ResourceRow row{id, displayName, false,
             profileEnabled && !disabled.count(id), profileEnabled && canIdentify && idCounts[id] == 1, false};
-        if (!row.enabled) {
+        if (!row.enabled && mode == ScanMode::AllResources) {
             menuRows_.push_back(std::move(row));
             continue;
         }
         std::vector<fs::path> files;
+        bool containsRadioFiles = false;
         fs::recursive_directory_iterator entry(mod, fs::directory_options::skip_permission_denied, error), end;
         if (error) Warn("Cannot scan mod", PathText(mod));
         while (entry != end) {
@@ -410,7 +439,9 @@ bool Index::Scan(const std::string& gameRoot)
             else if (fs::is_symlink(status)) entry.disable_recursion_pending();
             else if (fs::is_directory(status)) {
                 const std::string leaf = PathText(path.filename());
-                if ((!leaf.empty() && leaf.front() == '.') || entry.depth() >= 64) entry.disable_recursion_pending();
+                if ((!leaf.empty() && leaf.front() == '.') || entry.depth() >= 64 ||
+                    (mode == ScanMode::RadioOnly && (entry.depth() != 0 || Fold(leaf) != "audio")))
+                    entry.disable_recursion_pending();
             } else if (fs::is_regular_file(status)) files.push_back(path);
             entry.increment(error);
             if (error) { Warn("Cannot continue mod scan", PathText(mod)); error.clear(); }
@@ -421,16 +452,23 @@ bool Index::Scan(const std::string& gameRoot)
             file.path = PathText(path);
             file.relative = PathText(path.lexically_relative(mod));
             std::string key;
-            if (!RelativeKey(Fold(file.relative), key) || Matches(selected.ignoreFiles, key)) continue;
+            if (!RelativeKey(file.relative, key)) continue;
+            const char* radioName = RadioName(key, true);
+            if (radioName) containsRadioFiles = true;
+            if (!row.enabled || Matches(selected.ignoreFiles, key) || (mode == ScanMode::RadioOnly && !radioName)) continue;
             const uintmax_t size = fs::file_size(path, error);
             if (error || size > std::numeric_limits<uint64_t>::max()) { Warn("Cannot measure mod resource", file.path); continue; }
             file.size = static_cast<uint64_t>(size);
             file.priority = priority;
             file.menuRow = menuRows_.size();
-            Select(filesByPath_, key, file);
-            Select(filesByName_, Fold(PathText(path.filename())), file);
+            if (radioName && size && size <= MaxRadioBytes)
+                SelectRadio(radioByName_, radioName, file, key.compare(0, AudioPrefixLength, "audio/") == 0);
+            if (mode == ScanMode::AllResources) {
+                Select(filesByPath_, key, file);
+                Select(filesByName_, Fold(PathText(path.filename())), file);
+            }
         }
-        menuRows_.push_back(std::move(row));
+        if (mode == ScanMode::AllResources || containsRadioFiles) menuRows_.push_back(std::move(row));
     }
     // Attribute winning resources only. A higher-priority basename also
     // overrides a lower-priority exact path (same rule as Resolve()).
@@ -443,6 +481,7 @@ bool Index::Scan(const std::string& gameRoot)
         if (named == filesByName_.end() || named->second.priority <= item.second.priority)
             menuRows_[item.second.menuRow].loaded = true;
     }
+    for (const auto& item : radioByName_) menuRows_[item.second.menuRow].loaded = true;
     return true;
 }
 
@@ -499,6 +538,20 @@ const char* Index::Resolve(const char* request) const
     if (named != filesByName_.end() && (!file || named->second.priority > file->priority)) file = &named->second;
     if (!file || !RegularWithoutSymlinks(Utf8Path(modloaderRoot_), Utf8Path(file->path))) return nullptr;
     return file->path.c_str();
+}
+
+const char* Index::ResolveRadio(const char* request) const
+{
+    if (!request || radioByName_.empty()) return nullptr;
+    const char* name = RadioName(Fold(request), false);
+    if (!name) return nullptr;
+    const auto found = radioByName_.find(name);
+    if (found == radioByName_.end()) return nullptr;
+    const auto path = Utf8Path(found->second.path);
+    if (!RegularWithoutSymlinks(Utf8Path(modloaderRoot_), path)) return nullptr;
+    std::error_code error;
+    const uintmax_t size = fs::file_size(path, error);
+    return !error && size && size <= MaxRadioBytes ? found->second.path.c_str() : nullptr;
 }
 
 } // namespace ModLoaderFolder

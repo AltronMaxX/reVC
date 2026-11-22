@@ -162,6 +162,51 @@ int main()
         Check(!ReadDisabled(root / "parent-link" / ".revc-disabled", state) &&
             !SetEnabled(root / "parent-link" / ".revc-disabled", "winner", false), "sidecar parent symlink rejected");
     }
+
+    const fs::path radioRoot = root / "radio", radioMods = radioRoot / "modloader";
+    const std::string radioProfile = "[Profiles.Default.Priority]\nPreferred=80\n"
+        "[Profiles.Default.IgnoreMods]\nBlockedRadio\n[Profiles.Default.IgnoreFiles]\nVCPR.ADF\n";
+    Write(radioMods / "modloader.ini", radioProfile);
+    Write(radioMods / "Base" / "Audio" / "FLASH.ADF", "matched audio path");
+    Write(radioMods / "Loose" / "wave.adf", "matched loose station");
+    Write(radioMods / "Loose" / "FLASH.ADF", "loose loses exact tie");
+    Write(radioMods / "Preferred" / "FLASH.ADF", "higher priority loose station");
+    Write(radioMods / "BlockedRadio" / "Audio" / "wild.adf", "not visible in the profile");
+    Write(radioMods / "IgnoredRadio" / "Audio" / "vcpr.adf", "ignored by path filter");
+    Write(radioMods / "WrongPath" / "options" / "Audio" / "kchat.adf", "not in a supported location");
+    Write(radioMods / "Unrecognized" / "Audio" / "mission.adf", "not a PC radio station");
+    Write(radioMods / "EmptyRadio" / "Audio" / "vrock.adf", "");
+    Write(radioMods / "TexturePack" / "fonts.txd", "standard resource");
+
+    using ModLoaderFolder::ScanMode;
+    ModLoaderFolder::Index radio;
+    Check(radio.Scan(Utf8(radioRoot), ScanMode::RadioOnly) && radio.GetMenuRows(rows), "radio-only index scans startup assets");
+    Check(rows.size() == 6 && Loaded(rows) == 2, "radio-only list tracks eligible pack layouts and counts winners");
+    Check(radio.FilesByName().empty() && !radio.Resolve("fonts.txd"), "radio-only index does not take over normal assets");
+    Check(!Row(rows, "BlockedRadio").manageable && !Row(rows, "BlockedRadio").enabled, "profile restrictions also apply to radio mods");
+    Check(!Row(rows, "IgnoredRadio").loaded && !Row(rows, "EmptyRadio").loaded, "ignored or empty tracks do not count as loaded");
+    const char* flash = radio.ResolveRadio("AUDIO\\FLASH.ADF");
+    const char* wave = radio.ResolveRadio("audio/wave.adf");
+    Check(flash && Read(FromUtf8(flash)) == "higher priority loose station", "radio priority applies across exact and loose paths");
+    Check(wave && Read(FromUtf8(wave)) == "matched loose station", "archive loose layout is supported without renaming");
+    for (const char* rejected : {"Audio/mission.adf", "audio/kchat.adf", "audio/wild.adf", "audio/vcpr.adf", "audio/vrock.adf",
+        "flash.adf", "../audio/flash.adf", "Audio/../flash.adf", "Audio/FLASH.MP3"})
+        Check(!radio.ResolveRadio(rejected), "unrecognized, blocked, missing or unsafe radio request uses original");
+    Check(radio.SetMenuEnabled("preferred", false) && radio.GetMenuRows(rows) && Row(rows, "Preferred").pending &&
+        radio.ResolveRadio("audio/flash.adf") == flash, "radio toggle changes the next startup only");
+    ModLoaderFolder::Index radioRestart;
+    Check(radioRestart.Scan(Utf8(radioRoot), ScanMode::RadioOnly) && radioRestart.GetMenuRows(rows) &&
+        !Row(rows, "Preferred").enabled && !Row(rows, "Preferred").loaded && Row(rows, "Base").loaded,
+        "disabled radio pack still appears and startup selects the exact-path tie winner");
+    flash = radioRestart.ResolveRadio("audio/flash.adf");
+    Check(flash && Read(FromUtf8(flash)) == "matched audio path", "exact Audio layout wins a same-priority tie");
+    Write(radioMods / "Base" / "Audio" / "FLASH.ADF", "");
+    Check(!radioRestart.ResolveRadio("audio/flash.adf"), "empty file after startup falls back to original");
+    Check(radioRestart.Scan(Utf8(radioRoot)) && radioRestart.GetMenuRows(rows) && Row(rows, "Loose").loaded &&
+        Row(rows, "TexturePack").loaded && !Row(rows, "WrongPath").loaded && !Row(rows, "Unrecognized").loaded,
+        "normal resource index accounts for radio winners but ignores unsupported ADFs");
+    Check(Read(radioMods / "modloader.ini") == radioProfile, "radio switches do not modify existing config");
+
     std::printf("Mod menu state: %u checks passed. Fixtures: %s\n", checks, Utf8(root).c_str());
     return 0;
 }
