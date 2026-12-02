@@ -1,7 +1,5 @@
 # Verified mod archives — November 7, 2026
 
-[Русский](../ModCompatibility.md)
-
 These are the results for three specific archives supplied by the user, not
 a promise that arbitrary ASI or CLEO mods are compatible. The original game
 installation and its IMG files were not modified. The mods are kept only

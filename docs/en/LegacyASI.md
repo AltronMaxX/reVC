@@ -1,7 +1,5 @@
 # Experimental ABI for original ASI plugins
 
-[Русский](../LegacyASI.md)
-
 November 7 update: added a profile for the unmodified VC Weapon Wheel from the
 specific archive supplied by the user. The user confirmed that the wheel opens.
 For further checks and limitations, see [ModCompatibility.md](ModCompatibility.md).

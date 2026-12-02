@@ -90,16 +90,6 @@ jobs:
         run: |
           find build -name reVC -type f -exec cp {} ./gamefiles/ \;
 
-      - name: Include native Mod Loader instructions
-        run: |
-          mkdir -p gamefiles/modloader/.data
-          cp docs/ModLoader.md gamefiles/modloader/.data/reVC-ModLoader.md
-          cp docs/en/ModLoader.md gamefiles/modloader/.data/reVC-ModLoader.en.md
-          cp utils/modloader/linux-modloader.ini.example gamefiles/modloader/.data/modloader.ini.example
-
-      - name: Include updated GXT translations
-        run: cmake -DREVC_PACKAGE_DIRECTORY=gamefiles -P utils/gxt/stage-package.cmake
-
       - name: Download the bundled x86 Legacy ASI runtime
         uses: actions/download-artifact@v8
         with:

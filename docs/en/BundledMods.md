@@ -1,7 +1,5 @@
 # Mod Loader and Legacy ASI in one archive
 
-[Русский](../BundledMods.md)
-
 Extract the build archive into a folder with the full Vice City game data.
 There is no need to download the loaders separately or copy the game data
 for the second mode. The build does not include Vice City or third-party mods.

@@ -1,7 +1,5 @@
 # Mod Loader для reVC_test_fix
 
-[English](en/ModLoader.md)
-
 Результаты для Remastered Interface, VC Weapon Wheel и Ferrari из присланных
 архивов: [ModCompatibility.md](ModCompatibility.md). Ресурсные моды и
 экспериментальные оригинальные ASI используют разные пути загрузки.

@@ -107,9 +107,6 @@ jobs:
           mv ./vendor/mpg123/dist/Win64/libmpg123-0.dll ./gamefiles/
           mv ./vendor/openal-soft/dist/Win64/OpenAL32.dll ./gamefiles/
 
-      - name: Include updated GXT translations
-        run: cmake -DREVC_PACKAGE_DIRECTORY=gamefiles -P utils/gxt/stage-package.cmake
-
       - name: Download matching x64 Mod Loader
         uses: actions/download-artifact@v8
         with:
