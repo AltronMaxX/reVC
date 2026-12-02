@@ -207,6 +207,54 @@ int main()
         "normal resource index accounts for radio winners but ignores unsupported ADFs");
     Check(Read(radioMods / "modloader.ini") == radioProfile, "radio switches do not modify existing config");
 
+    const auto extraRoot = root / "extras", extraMods = extraRoot / "modloader";
+    Write(extraMods / "modloader.ini", "[Profiles.Default.Priority]\nPreferred=80\nUnpaired=90\n");
+    Write(extraMods / "Dub" / "Audio" / "sfx.sdt", "base description");
+    Write(extraMods / "Dub" / "Audio" / "sfx.raw", "base bank");
+    Write(extraMods / "Dub" / "Audio" / "bank_1.wav", "base speech");
+    Write(extraMods / "Dub" / "Audio" / "bank_1.mp3", "base cutscene");
+    Write(extraMods / "Preferred" / "AuDiO" / "BANK_1.WAV", "priority speech");
+    Write(extraMods / "Unpaired" / "Audio" / "sfx.sdt", "must not mix with base bank");
+    Write(extraMods / "WrongLayout" / "options" / "Audio" / "bank_1.wav", "not a stream override");
+    Write(extraMods / "PlainFxt" / "strings.fxt", "FEA_MP3 Ordinary");
+    Write(extraMods / "PlainFxt" / "mp3" / "01.mp3", "ordinary playlist");
+    Write(extraMods / "Preferred" / "cleo" / "cleo_text" / "strings.fxt", "FEA_MP3 Preferred");
+    Write(extraMods / "Preferred" / "mp3" / "02.mp3", "active playlist");
+    Write(extraMods / "Preferred" / "mp3" / "notmusic.wav", "not an MP3 mod track");
+    Write(extraMods / "TextureOnly" / "fonts.txd", "not a native extra");
+    Write(extraMods / "IgnoredSubdir" / "cleo" / "scripts" / "fake.fxt", "not a text directory");
+    ModLoaderFolder::Index extras;
+    Check(extras.Scan(Utf8(extraRoot), ScanMode::NativeExtras) && extras.GetMenuRows(rows),
+        "Windows native extras index scans audio and texts together");
+    Check(rows.size() == 4 && Loaded(rows) == 3 && !Row(rows, "Unpaired").loaded,
+        "native extras count winners but not an incomplete sound bank");
+    const char* sdt = nullptr;
+    const char* raw = nullptr;
+    Check(extras.GetSfxBank(sdt, raw) && Read(FromUtf8(sdt)) == "base description" && Read(FromUtf8(raw)) == "base bank",
+        "raw/sdt always selected as a pair from one mod");
+    const char* speech = extras.ResolveAudioStream("AUDIO\\BANK_1.WAV");
+    const char* cutscene = extras.ResolveAudioStream("audio/bank_1.mp3");
+    Check(speech && cutscene && Read(FromUtf8(speech)) == "priority speech" &&
+        Read(FromUtf8(cutscene)) == "base cutscene", "streams select by exact path and extension");
+    Check(!extras.ResolveAudioStream("bank_1.wav") && !extras.ResolveAudioStream("audio/../bank_1.wav"),
+        "no basename or traversal aliases for audio");
+    std::vector<std::string> paths;
+    extras.GetFxtFiles(paths);
+    Check(paths.size() == 2 && Read(FromUtf8(paths[0])) == "FEA_MP3 Ordinary" &&
+        Read(FromUtf8(paths[1])) == "FEA_MP3 Preferred", "FXT files ordered low to high even with same basenames");
+    extras.GetUserTracks(paths);
+    Check(paths.size() == 1 && Read(FromUtf8(paths[0])) == "active playlist", "winner playlist does not mix other station packs");
+    Check(extras.SetMenuEnabled("preferred", false) && extras.ResolveAudioStream("audio/bank_1.wav") == speech,
+        "one switch controls all resources of an audio/text pack on restart");
+    Check(extras.Scan(Utf8(extraRoot), ScanMode::NativeExtras) && extras.GetMenuRows(rows) &&
+        !Row(rows, "Preferred").enabled && !Row(rows, "Preferred").loaded, "native pack remains visible when disabled");
+    extras.GetUserTracks(paths);
+    Check(paths.size() == 1 && Read(FromUtf8(paths[0])) == "ordinary playlist", "disabled playlist no longer overrides other tracks");
+    Write(extraMods / "Dub" / "Audio" / "sfx.raw", "");
+    Check(!extras.GetSfxBank(sdt, raw) && !sdt && !raw, "invalidated bank never returns half a pair");
+    Check(extras.Scan(Utf8(extraRoot), ScanMode::NativeExtras, {false, false}) &&
+        !extras.ResolveAudioStream("audio/bank_1.wav") && !extras.GetSfxBank(sdt, raw), "no fake audio support without OpenAL");
+
     std::printf("Mod menu state: %u checks passed. Fixtures: %s\n", checks, Utf8(root).c_str());
     return 0;
 }

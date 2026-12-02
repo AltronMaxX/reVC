@@ -205,6 +205,46 @@ index c5b223a..afe572f 100644
      return *this;
  }
  
+diff --git a/src/plugins/gta3/std.data/data_traits/ide.cpp b/src/plugins/gta3/std.data/data_traits/ide.cpp
+index 936e187..2d9ffe3 100644
+--- a/src/plugins/gta3/std.data/data_traits/ide.cpp
++++ b/src/plugins/gta3/std.data/data_traits/ide.cpp
+@@ -319,13 +319,8 @@ const char* RegisterAndGetIdeFilePathRE(const char* filepath)
+     
+     DataPlugin* dataPlugin = static_cast<DataPlugin*>(plugin_ptr);
+     auto it = dataPlugin->ideFiles.find(filename);
+-    if (it != dataPlugin->ideFiles.end())
+-    {
+-        std::string fullpath = it->second->fullpath();
+-        //dataPlugin->ideFiles.erase(it);
+-        static_result = fullpath;
+-    }
+-
++    if (it == dataPlugin->ideFiles.end()) return filepath;
++    static_result = it->second->fullpath();
+     return static_result.empty() ? filepath : static_result.c_str();
+ }
+ 
+diff --git a/src/plugins/gta3/std.data/data_traits/ipl.cpp b/src/plugins/gta3/std.data/data_traits/ipl.cpp
+index 8fe3538..28bb9e0 100644
+--- a/src/plugins/gta3/std.data/data_traits/ipl.cpp
++++ b/src/plugins/gta3/std.data/data_traits/ipl.cpp
+@@ -26,13 +26,8 @@ const char* RegisterAndGetIplFilePathRE(const char* filepath)
+ 
+     DataPlugin* dataPlugin = static_cast<DataPlugin*>(plugin_ptr);
+     auto it = dataPlugin->iplFiles.find(filename);
+-    if (it != dataPlugin->iplFiles.end())
+-    {
+-        std::string fullpath = it->second->fullpath();
+-        //dataPlugin->iplFiles.erase(it);
+-        static_result = fullpath;
+-    }
+-
++    if (it == dataPlugin->iplFiles.end()) return filepath;
++    static_result = it->second->fullpath();
+     return static_result.empty() ? filepath : static_result.c_str();
+ }
+ 
 diff --git a/src/plugins/gta3/std.stream/backend.cpp b/src/plugins/gta3/std.stream/backend.cpp
 index 0f23aef..b986f77 100644
 --- a/src/plugins/gta3/std.stream/backend.cpp
@@ -267,6 +307,19 @@ index 0f23aef..b986f77 100644
          else
              MakeJMP(0x406560, raw_ptr(CdStreamThread));
  
+diff --git a/src/plugins/gta3/std.text/text.cpp b/src/plugins/gta3/std.text/text.cpp
+index 897e764..21026a3 100644
+--- a/src/plugins/gta3/std.text/text.cpp
++++ b/src/plugins/gta3/std.text/text.cpp
+@@ -148,6 +148,8 @@ int TextPlugin::GetBehaviour(modloader::file& file)
+     {
+         if(file.is_ext("fxt"))
+         {
++            // reVC loads FXT overlays natively, without legacy text detours.
++            if(loader->game_id == MODLOADER_GAME_REVC) return MODLOADER_BEHAVIOUR_NO;
+             file.behaviour = file.hash | is_fxt_mask;
+             return MODLOADER_BEHAVIOUR_YES;
+         }
 diff --git a/src/translator/gta3/vc/reVC.hpp b/src/translator/gta3/vc/reVC.hpp
 index ecc797c..4dd08f0 100644
 --- a/src/translator/gta3/vc/reVC.hpp

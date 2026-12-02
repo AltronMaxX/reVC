@@ -84,7 +84,7 @@ class LauncherTests(unittest.TestCase):
         self.stdout = io.StringIO()
         self.stderr = io.StringIO()
 
-    def invoke(self, arguments=None, code=0, which=True, extra_environment=None):
+    def invoke(self, arguments=None, code=0, which=True, extra_environment=None, package=None):
         environment = dict(self.environment)
         if extra_environment:
             environment.update(extra_environment)
@@ -94,8 +94,20 @@ class LauncherTests(unittest.TestCase):
                 mock.patch.object(launcher.shutil, "which", return_value=self.wine if which else None) as lookup, \
                 mock.patch.object(launcher.subprocess, "run", return_value=types.SimpleNamespace(returncode=code)) as run, \
                 contextlib.redirect_stdout(self.stdout), contextlib.redirect_stderr(self.stderr):
-            result = launcher.main([] if arguments is None else arguments, self.runtime)
+            result = launcher.main([] if arguments is None else arguments, package or self.runtime)
         return result, run, lookup
+
+    def make_bundle(self, assets=True):
+        package = self.base / "bundled game with spaces"
+        package.mkdir()
+        self.runtime = self.runtime.rename(package / launcher.BUNDLED_RUNTIME)
+        if assets:
+            for name in launcher.REQUIRED_ASSET_DIRS:
+                # Exercise a stock installation's mixed-case names.
+                (package / ("MODELS" if name == "models" else name)).mkdir()
+            (package / "MODELS" / "GTA3.IMG").write_bytes(b"fixture")
+            (package / "data" / "gta_vc.dat").write_text("fixture", encoding="utf-8")
+        return package
 
     def mutate_bootstrap(self, offset, format_string, *values):
         path = self.runtime / "reVC-game.exe"
@@ -127,6 +139,91 @@ class LauncherTests(unittest.TestCase):
         self.assertTrue(prefix.parent.is_dir())
         self.assertFalse(prefix.exists(), "Only Wine may initialize the prefix")
         self.assertNotIn("WINEARCH", call.kwargs["env"])
+
+    def test_bundled_check_does_not_require_game_assets_or_create_links(self):
+        package = self.make_bundle(assets=False)
+        before = sorted(path.relative_to(package) for path in package.rglob("*"))
+        with mock.patch.object(Path, "symlink_to") as make_link:
+            result, run, _ = self.invoke(["--check"], package=package)
+        self.assertEqual(result, 0, self.stderr.getvalue())
+        run.assert_not_called()
+        make_link.assert_not_called()
+        self.assertIn(str(self.runtime), self.stdout.getvalue())
+        self.assertFalse((self.base / "home").exists())
+        self.assertEqual(before, sorted(path.relative_to(package) for path in package.rglob("*")))
+
+    def test_bundled_launch_shares_only_fixed_assets_and_preserves_existing_files(self):
+        package = self.make_bundle()
+        (package / "MP3").mkdir()
+        mods = package / "modloader"
+        mods.mkdir()
+        (mods / "keep.ini").write_bytes(b"native mods")
+        legacy_mods = self.runtime / "modloader"
+        legacy_mods.mkdir()
+        (legacy_mods / "keep.ini").write_bytes(b"legacy mods")
+        (self.runtime / "TEXT").mkdir()
+        (self.runtime / "TEXT" / "american.gxt").write_bytes(b"local text")
+
+        with mock.patch.object(Path, "symlink_to", autospec=True) as make_link:
+            result, run, _ = self.invoke(["--", "-windowed"], package=package)
+        self.assertEqual(result, 0, self.stderr.getvalue())
+        self.assertEqual(run.call_args.args[0][1:], [str(self.runtime / "reVC.exe"), "-windowed"])
+        self.assertEqual(run.call_args.kwargs["cwd"], str(self.runtime))
+        shared = {"anim": "anim", "Audio": "Audio", "data": "data", "models": "MODELS", "txd": "txd", "MP3": "MP3"}
+        self.assertEqual(
+            {call.args for call in make_link.call_args_list},
+            {(self.runtime / name, Path("..") / target) for name, target in shared.items()},
+        )
+        self.assertTrue(all(call.kwargs == {"target_is_directory": True} for call in make_link.call_args_list))
+        self.assertEqual((mods / "keep.ini").read_bytes(), b"native mods")
+        self.assertEqual((legacy_mods / "keep.ini").read_bytes(), b"legacy mods")
+        self.assertEqual((self.runtime / "TEXT" / "american.gxt").read_bytes(), b"local text")
+        self.assertEqual((self.runtime / "legacy-asi" / "enabled.ini").read_bytes().splitlines(),
+                         [b"; Nothing enabled", b"[Modules]"])
+
+    def test_bundled_missing_game_data_does_not_create_any_links(self):
+        package = self.make_bundle()
+        (package / "MODELS" / "GTA3.IMG").unlink()
+        with mock.patch.object(Path, "symlink_to") as make_link:
+            result, run, _ = self.invoke(package=package)
+        self.assertEqual(result, 2)
+        self.assertIn("models/gta3.img", self.stderr.getvalue())
+        run.assert_not_called()
+        make_link.assert_not_called()
+        self.assertFalse((self.base / "home").exists())
+
+    def test_bundled_conflicting_file_is_not_overwritten(self):
+        package = self.make_bundle()
+        collision = self.runtime / "data"
+        collision.write_bytes(b"don't touch")
+        with mock.patch.object(Path, "symlink_to") as make_link:
+            result, run, _ = self.invoke(package=package)
+        self.assertEqual(result, 2)
+        run.assert_not_called()
+        make_link.assert_not_called()
+        self.assertEqual(collision.read_bytes(), b"don't touch")
+
+    @unittest.skipIf(os.name == "nt", "Real symlink regression runs on Linux")
+    def test_bundled_links_are_relative_and_reusable(self):
+        package = self.make_bundle()
+        self.assertEqual(self.invoke(package=package)[0], 0, self.stderr.getvalue())
+        link = self.runtime / "models"
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.readlink(), Path("../MODELS"))
+        self.assertEqual((link / "GTA3.IMG").read_bytes(), b"fixture")
+        with mock.patch.object(Path, "symlink_to") as make_link:
+            self.assertEqual(self.invoke(package=package)[0], 0, self.stderr.getvalue())
+        make_link.assert_not_called()
+
+    @unittest.skipIf(os.name == "nt", "Real symlink regression runs on Linux")
+    def test_bundled_symlink_runtime_is_rejected(self):
+        package = self.base / "symlink package"
+        package.mkdir()
+        (package / launcher.BUNDLED_RUNTIME).symlink_to(self.runtime, target_is_directory=True)
+        result, run, _ = self.invoke(["--check"], package=package)
+        self.assertEqual(result, 2)
+        self.assertIn("real packaged runtime directory", self.stderr.getvalue())
+        run.assert_not_called()
 
     def test_signal_exit_has_shell_convention(self):
         result, _, _ = self.invoke(code=-15)

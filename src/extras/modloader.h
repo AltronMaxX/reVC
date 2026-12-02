@@ -29,6 +29,8 @@ THE SOFTWARE.
 #ifdef MODLOADER
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 void ModLoader_Init();
 void ModLoader_Shutdown();
@@ -36,6 +38,10 @@ void ModLoader_Tick();
 
 // A matching active stock-radio replacement (UTF-8 absolute path), or null.
 const char* ModLoader_ResolveRadio(const char* stockPath);
+const char* ModLoader_ResolveAudioStream(const char* stockPath);
+bool ModLoader_GetSfxBank(const char*& sdt, const char*& raw);
+void ModLoader_GetFxtFiles(std::vector<std::string>& paths);
+void ModLoader_GetUserTracks(std::vector<std::string>& paths);
 
 void ModLoader_PlayMovieInWindow_Logo(int, const char*);
 void ModLoader_PlayMovieInWindow_GTAtitles(int, const char*);

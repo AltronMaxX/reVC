@@ -2812,19 +2812,6 @@ FrontendModText::Atlas ModFontAtlas(int language)
 	return FrontendModText::Atlas::Latin;
 }
 
-FrontendModText::Text ModLabel(const char16_t *english, const char16_t *russian, FrontendModText::Atlas atlas)
-{
-	FrontendModText::Text label;
-	label.Append(atlas == FrontendModText::Atlas::Russian ? russian : english, atlas);
-	return label;
-}
-
-void PrintModLabel(float x, float y, const char16_t *english, const char16_t *russian, FrontendModText::Atlas atlas)
-{
-	auto label = ModLabel(english, russian, atlas);
-	CFont::PrintString(x, y, label.glyphs);
-}
-
 void FitModName(FrontendModText::Text &name, float width)
 {
 	if(!name.size || CFont::GetStringWidth(name.glyphs, true) <= width) return;
@@ -2895,11 +2882,13 @@ CMenuManager::DrawModMenuShortcut()
 {
 	RefreshModView(false);
 	const auto &view = ModsView();
-	const auto atlas = ModFontAtlas(m_PrefsLanguage);
-	auto text = ModLabel(u"Mods loaded: ", u"\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043e \u043c\u043e\u0434\u043e\u0432: ", atlas);
-	text.AppendUtf8(std::to_string(view.snapshot.loadedCount), atlas);
-	if(!view.snapshot.resourceInventoryKnown) text.Append(u"+", atlas);
-	text.Append(u"   [Tab]", atlas);
+	const auto ascii = FrontendModText::Atlas::Latin;
+	FrontendModText::Text text;
+	text.AppendGlyphs(TheText.Get("FML_CNT"));
+	text.Append(u" ", ascii);
+	text.AppendUtf8(std::to_string(view.snapshot.loadedCount), ascii);
+	if(!view.snapshot.resourceInventoryKnown) text.Append(u"+", ascii);
+	text.Append(u"   [Tab]", ascii);
 	const bool hovered = m_bShowMouse && ModShortcutHit(m_nMousePosX, m_nMousePosY);
 	CFont::SetBackgroundOff();
 	CFont::SetRightJustifyOff();
@@ -2947,11 +2936,11 @@ CMenuManager::DrawModMenu()
 
 	RESET_FONT_FOR_NEW_PAGE
 	SET_FONT_FOR_MENU_HEADER
+	auto *title = TheText.Get("FML_TTL");
 	CFont::SetColor(CRGBA(30, 30, 30, FadeIn(255)));
-	PrintModLabel(SCREEN_STRETCH_FROM_RIGHT(MENUHEADER_POS_X) - SCREEN_SCALE_X(7.0f), ModY(MENUHEADER_POS_Y + 7),
-	              u"Mods", u"\u041c\u043e\u0434\u044b", atlas);
+	CFont::PrintString(SCREEN_STRETCH_FROM_RIGHT(MENUHEADER_POS_X) - SCREEN_SCALE_X(7.0f), ModY(MENUHEADER_POS_Y + 7), title);
 	CFont::SetColor(color(HEADER_COLOR));
-	PrintModLabel(SCREEN_STRETCH_FROM_RIGHT(MENUHEADER_POS_X), ModY(MENUHEADER_POS_Y), u"Mods", u"\u041c\u043e\u0434\u044b", atlas);
+	CFont::PrintString(SCREEN_STRETCH_FROM_RIGHT(MENUHEADER_POS_X), ModY(MENUHEADER_POS_Y), title);
 
 	CFont::SetFontStyle(FONT_LOCALE(FONT_STANDARD));
 	CFont::SetWrapx(ModX(590.0f));
@@ -2961,10 +2950,10 @@ CMenuManager::DrawModMenu()
 	CFont::SetDropColor(CRGBA(0, 0, 0, FadeIn(255)));
 	CFont::SetColor(color(LABEL_COLOR));
 	CFont::SetRightJustifyOff();
-	PrintModLabel(ModX(94.0f), ModY(97.0f), u"Mod", u"\u041c\u043e\u0434", atlas);
+	CFont::PrintString(ModX(94.0f), ModY(97.0f), TheText.Get("FML_MOD"));
 	CFont::SetRightJustifyOn();
-	PrintModLabel(ModX(440.0f), ModY(97.0f), u"Loaded", u"\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043d", atlas);
-	PrintModLabel(ModX(550.0f), ModY(97.0f), u"Next start", u"\u041f\u0440\u0438 \u0437\u0430\u043f\u0443\u0441\u043a\u0435", atlas);
+	CFont::PrintString(ModX(440.0f), ModY(97.0f), TheText.Get("FML_LDD"));
+	CFont::PrintString(ModX(550.0f), ModY(97.0f), TheText.Get("FML_NXT"));
 
 	for(int i = view.first; i < count && i < view.first + ModRowsVisible; ++i) {
 		const auto &entry = view.snapshot.entries[i];
@@ -2978,30 +2967,30 @@ CMenuManager::DrawModMenu()
 		CFont::PrintString(ModX(94.0f), y, name.glyphs);
 
 		CFont::SetRightJustifyOn();
-		if(entry.loaded) PrintModLabel(ModX(440.0f), y, u"Yes", u"\u0414\u0430", atlas);
-		else PrintModLabel(ModX(440.0f), y, u"No", u"\u041d\u0435\u0442", atlas);
+		CFont::PrintString(ModX(440.0f), y, TheText.Get(entry.loaded ? "FEM_YES" : "FEM_NO"));
 		CFont::PrintString(ModX(546.0f), y, TheText.Get(entry.enabled ? "FEM_ON" : "FEM_OFF"));
 		// A leading asterisk tells CFont not to print the string at all.
-		if(entry.pending) PrintModLabel(ModX(556.0f), y, u" *", u" *", atlas);
+		wchar pendingMarker[] = { ' ', '*', 0 };
+		if(entry.pending) CFont::PrintString(ModX(556.0f), y, pendingMarker);
 	}
 
 	CFont::SetCentreOn();
 	CFont::SetCentreSize(ModX(576.0f) - ModX(64.0f));
 	CFont::SetColor(color(LABEL_COLOR));
 	if(!count && view.snapshot.resourceInventoryKnown)
-		PrintModLabel(ModX(320.0f), ModY(196.0f), u"No mods available", u"\u041d\u0435\u0442 \u0434\u043e\u0441\u0442\u0443\u043f\u043d\u044b\u0445 \u043c\u043e\u0434\u043e\u0432", atlas);
+		CFont::PrintString(ModX(320.0f), ModY(196.0f), TheText.Get("FML_NON"));
 	if(!view.snapshot.resourceInventoryKnown)
-		PrintModLabel(ModX(320.0f), ModY(count ? 343.0f : 196.0f), u"Update Mod Loader for the full list", u"\u041e\u0431\u043d\u043e\u0432\u0438\u0442\u0435 Mod Loader \u0434\u043b\u044f \u043f\u043e\u043b\u043d\u043e\u0433\u043e \u0441\u043f\u0438\u0441\u043a\u0430", atlas);
+		CFont::PrintString(ModX(320.0f), ModY(count ? 343.0f : 196.0f), TheText.Get("FML_UPD"));
 
 	if(view.notice == ModMenuView::SaveFailed)
-		PrintModLabel(ModX(320.0f), ModY(325.0f), u"Could not save mod setting", u"\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c \u043d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0443", atlas);
+		CFont::PrintString(ModX(320.0f), ModY(325.0f), TheText.Get("FML_ERR"));
 	else if(view.notice == ModMenuView::ReadOnly)
-		PrintModLabel(ModX(320.0f), ModY(325.0f), u"This mod cannot be changed here", u"\u042d\u0442\u043e\u0442 \u043c\u043e\u0434 \u043d\u0435\u043b\u044c\u0437\u044f \u043f\u0435\u0440\u0435\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u0437\u0434\u0435\u0441\u044c", atlas);
+		CFont::PrintString(ModX(320.0f), ModY(325.0f), TheText.Get("FML_LCK"));
 	else if(pending)
-		PrintModLabel(ModX(320.0f), ModY(325.0f), u"Restart the game to apply changes", u"\u0418\u0437\u043c\u0435\u043d\u0435\u043d\u0438\u044f \u0432\u0441\u0442\u0443\u043f\u044f\u0442 \u0432 \u0441\u0438\u043b\u0443 \u043f\u043e\u0441\u043b\u0435 \u043f\u0435\u0440\u0435\u0437\u0430\u043f\u0443\u0441\u043a\u0430", atlas);
+		CFont::PrintString(ModX(320.0f), ModY(325.0f), TheText.Get("FML_RST"));
 	else
-		PrintModLabel(ModX(320.0f), ModY(325.0f), u"Settings apply when the game starts", u"\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 \u043f\u0440\u0438\u043c\u0435\u043d\u044f\u044e\u0442\u0441\u044f \u043f\u0440\u0438 \u0437\u0430\u043f\u0443\u0441\u043a\u0435 \u0438\u0433\u0440\u044b", atlas);
-	PrintModLabel(ModX(320.0f), ModY(367.0f), u"Enter: toggle     Tab / Esc: back", u"Enter: \u043f\u0435\u0440\u0435\u043a\u043b\u044e\u0447\u0438\u0442\u044c     Tab / Esc: \u043d\u0430\u0437\u0430\u0434", atlas);
+		CFont::PrintString(ModX(320.0f), ModY(325.0f), TheText.Get("FML_APP"));
+	CFont::PrintString(ModX(320.0f), ModY(367.0f), TheText.Get("FML_HLP"));
 	CFont::SetFontStyle(FONT_LOCALE(FONT_HEADING));
 	CFont::SetScale(SCREEN_SCALE_X(BIGTEXT_X_SCALE), ModY(BIGTEXT_Y_SCALE));
 	CFont::PrintString(ModX(320.0f), ModY(ModBackTop + 4), TheText.Get("FEDS_TB"));

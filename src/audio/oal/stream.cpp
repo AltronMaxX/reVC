@@ -15,12 +15,10 @@
 #endif
 #ifdef AUDIO_OAL_USE_MPG123
 #include <mpg123.h>
+#endif
+#include "audio_file.h"
 #ifdef MODLOADER
 #include "modloader.h"
-#ifdef _WIN32
-#include <filesystem>
-#endif
-#endif
 #endif
 #ifdef AUDIO_OAL_USE_OPUS
 #include <opusfile.h>
@@ -243,6 +241,9 @@ class CWavFile : public IDecoder
 		delete[] m_pAdpcmBuffer;
 		delete[] m_ppPcmBuffers;
 		delete[] m_pAdpcmDecoders;
+		m_pAdpcmBuffer = nil;
+		m_ppPcmBuffers = nil;
+		m_pAdpcmDecoders = nil;
 	}
 
 	uint32 GetCurrentSample() const
@@ -251,13 +252,15 @@ class CWavFile : public IDecoder
 		uint32 FilePos = ftell(m_pFile);
 		if (FilePos <= m_DataStartOffset)
 			return 0;
+		if (FilePos - m_DataStartOffset >= m_DataSize)
+			return m_nSampleCount;
 		return (FilePos - m_DataStartOffset) / m_FormatHeader.BlockAlign * m_nSamplesPerBlock;
 	}
 
 public:
-	CWavFile(const char* path) : m_bIsOpen(false), m_DataStartOffset(0), m_nSampleCount(0), m_nSamplesPerBlock(0), m_pAdpcmBuffer(nil), m_ppPcmBuffers(nil), m_pAdpcmDecoders(nil)
+	CWavFile(const char* path, bool pathIsUtf8 = false) : m_bIsOpen(false), m_DataStartOffset(0), m_nSampleCount(0), m_nSamplesPerBlock(0), m_pAdpcmBuffer(nil), m_ppPcmBuffers(nil), m_pAdpcmDecoders(nil)
 	{
-		m_pFile = fopen(path, "rb");
+		m_pFile = OpenAudioFile(path, pathIsUtf8);
 		if (!m_pFile) return;
 
 #define CLOSE_ON_ERROR(op)\
@@ -266,12 +269,15 @@ public:
 				return; \
 			}
 
-		tDataHeader DataHeader;
+		CLOSE_ON_ERROR(fseek(m_pFile, 0, SEEK_END) != 0);
+		const long fileLength = ftell(m_pFile);
+		CLOSE_ON_ERROR(fileLength < 12 || uint64(fileLength) > INT32_MAX || fseek(m_pFile, 0, SEEK_SET) != 0);
 
+		tDataHeader DataHeader;
 		CLOSE_ON_ERROR(fread(&DataHeader, sizeof(DataHeader), 1, m_pFile) == 0);
 		CLOSE_ON_ERROR(DataHeader.ID != 'FFIR');
-
-		// TODO? validate filesizes
+		CLOSE_ON_ERROR(DataHeader.Size < 4 || DataHeader.Size > uint64(fileLength) - 8);
+		const uint32 riffEnd = DataHeader.Size + 8;
 
 		int WAVE;
 		CLOSE_ON_ERROR(fread(&WAVE, 4, 1, m_pFile) == 0);
@@ -279,14 +285,19 @@ public:
 		CLOSE_ON_ERROR(fread(&DataHeader, sizeof(DataHeader), 1, m_pFile) == 0);
 		CLOSE_ON_ERROR(DataHeader.ID != ' tmf');
 
-		CLOSE_ON_ERROR(fread(&m_FormatHeader, Min(DataHeader.Size, sizeof(tFormatHeader)), 1, m_pFile) == 0);
-		CLOSE_ON_ERROR(DataHeader.Size > sizeof(tFormatHeader));
+		CLOSE_ON_ERROR(DataHeader.Size < 16 || DataHeader.Size > sizeof(tFormatHeader));
+		CLOSE_ON_ERROR(fread(&m_FormatHeader, DataHeader.Size, 1, m_pFile) == 0);
+		CLOSE_ON_ERROR((DataHeader.Size & 1u) && fseek(m_pFile, 1, SEEK_CUR) != 0);
+		CLOSE_ON_ERROR(m_FormatHeader.NumChannels < 1 || m_FormatHeader.NumChannels > 2 ||
+			m_FormatHeader.SampleRate < 1000 || m_FormatHeader.SampleRate > 192000);
 
 		switch (m_FormatHeader.AudioFormat)
 		{
 		case WAVEFMT_XBOX_ADPCM:
 			m_FormatHeader.AudioFormat = WAVEFMT_IMA_ADPCM;
 		case WAVEFMT_IMA_ADPCM:
+			CLOSE_ON_ERROR(m_FormatHeader.BlockAlign < 4u * m_FormatHeader.NumChannels ||
+				m_FormatHeader.BlockAlign % (4u * m_FormatHeader.NumChannels) != 0);
 			m_nSamplesPerBlock = (m_FormatHeader.BlockAlign / m_FormatHeader.NumChannels - 4) * 2 + 1;
 			m_pAdpcmBuffer = new uint8[m_FormatHeader.BlockAlign];
 			m_ppPcmBuffers = new int16*[m_FormatHeader.NumChannels];
@@ -294,7 +305,8 @@ public:
 			break;
 		case WAVEFMT_PCM:
 			m_nSamplesPerBlock = 1;
-			if (m_FormatHeader.BitsPerSample != 16)
+			if (m_FormatHeader.BitsPerSample != 16 ||
+				m_FormatHeader.BlockAlign != 2u * m_FormatHeader.NumChannels)
 			{
 				debug("Unsupported PCM (%d bits), only signed 16-bit is supported (%s)\n", m_FormatHeader.BitsPerSample, path);
 				Close();
@@ -309,16 +321,19 @@ public:
 
 		while (true) {
 			CLOSE_ON_ERROR(fread(&DataHeader, sizeof(DataHeader), 1, m_pFile) == 0);
+			const long start = ftell(m_pFile);
+			CLOSE_ON_ERROR(start < 0 || uint64(start) > riffEnd || DataHeader.Size > riffEnd - uint64(start));
 			if (DataHeader.ID == 'atad')
 				break;
-			fseek(m_pFile, DataHeader.Size, SEEK_CUR);
-			// TODO? validate data size
-			// maybe check if there no extreme custom headers that might break this
+			const uint64 next = uint64(start) + DataHeader.Size + (DataHeader.Size & 1u);
+			CLOSE_ON_ERROR(next >= riffEnd || fseek(m_pFile, static_cast<long>(next), SEEK_SET) != 0);
 		}
 		
 		m_DataStartOffset = ftell(m_pFile);
 		m_DataSize = DataHeader.Size;
-		m_nSampleCount = DataHeader.Size / m_FormatHeader.BlockAlign * m_nSamplesPerBlock;
+		const uint64 frames = uint64(DataHeader.Size / m_FormatHeader.BlockAlign) * m_nSamplesPerBlock;
+		CLOSE_ON_ERROR(!frames || frames > INT32_MAX);
+		m_nSampleCount = static_cast<uint32>(frames);
 
 		m_bIsOpen = true;
 #undef CLOSE_ON_ERROR
@@ -362,7 +377,9 @@ public:
 	void Seek(uint32 milliseconds)
 	{
 		if (!IsOpened()) return;
-		fseek(m_pFile, m_DataStartOffset + ms2samples(milliseconds) / m_nSamplesPerBlock * m_FormatHeader.BlockAlign, SEEK_SET);
+		const uint64 frames = uint64(milliseconds) * m_FormatHeader.SampleRate / 1000;
+		const uint64 position = Min(frames, uint64(m_nSampleCount)) / m_nSamplesPerBlock * m_FormatHeader.BlockAlign;
+		fseek(m_pFile, static_cast<long>(m_DataStartOffset + position), SEEK_SET);
 	}
 
 	uint32 Tell()
@@ -380,8 +397,13 @@ public:
 		if (m_FormatHeader.AudioFormat == WAVEFMT_PCM)
 		{
 			// just read the file and sort the samples
-			uint32 bytesLeft = m_DataSize - (ftell(m_pFile) - m_DataStartOffset);
-			uint32 size = fread(buffer, 1, Min(GetBufferSize(), bytesLeft), m_pFile);
+			const long pos = ftell(m_pFile);
+			if (pos < 0 || uint64(pos) < m_DataStartOffset || uint64(pos) >= uint64(m_DataStartOffset) + m_DataSize)
+				return 0;
+			const uint32 bytesLeft = m_DataSize - (static_cast<uint32>(pos) - m_DataStartOffset);
+			const uint32 frames = Min(GetBufferSize(), bytesLeft) / m_FormatHeader.BlockAlign;
+			const uint32 size = static_cast<uint32>(fread(buffer, m_FormatHeader.BlockAlign, frames, m_pFile)) *
+				m_FormatHeader.BlockAlign;
 			if (m_FormatHeader.NumChannels == 2)
 				SortStereoBuffer.SortStereo(buffer, size);
 			return size;
@@ -409,8 +431,7 @@ public:
 			{
 				// read the file
 				uint8 *pAdpcmBuf = m_pAdpcmBuffer;
-				uint32 bytesLeft = m_DataSize - (ftell(m_pFile) - m_DataStartOffset);
-				if (fread(m_pAdpcmBuffer, 1, Min(m_FormatHeader.BlockAlign, bytesLeft), m_pFile) == 0)
+				if (fread(m_pAdpcmBuffer, m_FormatHeader.BlockAlign, 1, m_pFile) != 1)
 					return 0;
 
 				// get the first sample in adpcm block and initialise the decoder(s)
@@ -530,6 +551,21 @@ protected:
 	uint32 m_nChannels;
 	const char* m_pPath;
 	bool m_bFileNotOpenedYet;
+	bool m_pathIsUtf8 = false;
+	FILE* m_file = nullptr;
+
+	static ssize_t ReadFile(void* fh, void* buf, size_t size)
+	{
+		auto* file = static_cast<FILE*>(fh);
+		const size_t read = fread(buf, 1, size, file);
+		return read == 0 && ferror(file) ? -1 : static_cast<ssize_t>(read);
+	}
+
+	static off_t SeekFile(void* fh, off_t pos, int whence)
+	{
+		auto* file = static_cast<FILE*>(fh);
+		return fseek(file, pos, whence) == 0 ? ftell(file) : -1;
+	}
 
 	CMP3File() :
 		m_pMH(nil),
@@ -538,13 +574,14 @@ protected:
 		m_bFileNotOpenedYet(false),
 		m_nChannels(0) {}
 public:
-	CMP3File(const char *path) :
+	CMP3File(const char *path, bool pathIsUtf8) :
 		m_pMH(nil),
 		m_bOpened(false),
 		m_nRate(0),
 		m_nChannels(0),
 		m_pPath(path),
-		m_bFileNotOpenedYet(false)
+		m_bFileNotOpenedYet(false),
+		m_pathIsUtf8(pathIsUtf8)
 	{
 		m_pMH = mpg123_new(nil, nil);
 		if ( m_pMH )
@@ -567,8 +604,14 @@ public:
 		long rate = 0;
 		int channels = 0;
 		int encoding = 0;
-		m_bOpened = mpg123_open(m_pMH, m_pPath) == MPG123_OK
-		        && mpg123_getformat(m_pMH, &rate, &channels, &encoding) == MPG123_OK;
+		if (m_pathIsUtf8) {
+			m_file = OpenAudioFile(m_pPath, true);
+			m_bOpened = m_file && mpg123_replace_reader_handle(m_pMH, ReadFile, SeekFile, nullptr) == MPG123_OK
+				&& mpg123_open_handle(m_pMH, m_file) == MPG123_OK;
+		} else {
+			m_bOpened = mpg123_open(m_pMH, m_pPath) == MPG123_OK;
+		}
+		m_bOpened = m_bOpened && mpg123_getformat(m_pMH, &rate, &channels, &encoding) == MPG123_OK;
 
 		m_nRate = rate;
 		m_nChannels = channels;
@@ -588,6 +631,7 @@ public:
 			mpg123_delete(m_pMH);
 			m_pMH = nil;
 		}
+		if (m_file) fclose(m_file);
 	}
 	
 	bool IsOpened()
@@ -603,7 +647,8 @@ public:
 	uint32 GetSampleCount()
 	{
 		if ( !IsOpened() || m_bFileNotOpenedYet ) return 0;
-		return mpg123_length(m_pMH);
+		const auto samples = mpg123_length(m_pMH);
+		return samples > 0 && uint64(samples) <= INT32_MAX ? static_cast<uint32>(samples) : 0;
 	}
 	
 	uint32 GetSampleRate()
@@ -646,9 +691,6 @@ public:
 
 class CADFFile : public CMP3File
 {
-	FILE* m_file = nullptr;
-	bool m_pathIsUtf8;
-
 	static ssize_t r_read(void* fh, void* buf, size_t size)
 	{
 		auto* file = static_cast<FILE*>(fh);
@@ -659,14 +701,10 @@ class CADFFile : public CMP3File
 			bytes[i] ^= 0x22;
 		return bytesRead;
 	}
-	static off_t r_seek(void* fh, off_t pos, int seekType)
-	{
-		auto* file = static_cast<FILE*>(fh);
-		return fseek(file, pos, seekType) == 0 ? ftell(file) : -1;
-	}
 public:
-	explicit CADFFile(const char* path, bool pathIsUtf8 = false) : m_pathIsUtf8(pathIsUtf8)
+	explicit CADFFile(const char* path, bool pathIsUtf8 = false)
 	{
+		m_pathIsUtf8 = pathIsUtf8;
 		m_pMH = mpg123_new(nil, nil);
 		if (m_pMH)
 		{
@@ -683,23 +721,6 @@ public:
 		}
 	}
 
-	~CADFFile() override
-	{
-		// mpg123 borrows the file; release it even if the decoder open failed.
-		if (m_file) {
-			mpg123_close(m_pMH);
-			fclose(m_file);
-		}
-	}
-
-	bool HasUsableRadioLength()
-	{
-		if (!IsOpened() || !m_nRate) return false;
-		const auto samples = mpg123_length(m_pMH);
-		return samples > 0 && uint64(samples) <= INT32_MAX &&
-			uint64(samples) * 1000 >= m_nRate;
-	}
-
 	void FileOpen() override
 	{
 		if(!m_bFileNotOpenedYet) return;
@@ -708,14 +729,8 @@ public:
 		int channels = 0;
 		int encoding = 0;
 
-#if defined(_WIN32) && defined(MODLOADER)
-		if (m_pathIsUtf8) m_file = _wfopen(std::filesystem::u8path(m_pPath).c_str(), L"rb");
-		else
-#else
-		(void)m_pathIsUtf8;
-#endif
-			m_file = fopen(m_pPath, "rb");
-		m_bOpened = m_file && mpg123_replace_reader_handle(m_pMH, r_read, r_seek, nullptr) == MPG123_OK
+		m_file = OpenAudioFile(m_pPath, m_pathIsUtf8);
+		m_bOpened = m_file && mpg123_replace_reader_handle(m_pMH, r_read, SeekFile, nullptr) == MPG123_OK
 			&& mpg123_open_handle(m_pMH, m_file) == MPG123_OK
 			&& mpg123_getformat(m_pMH, &rate, &channels, &encoding) == MPG123_OK;
 
@@ -1301,7 +1316,42 @@ CStream::CStream(ALuint *sources, ALuint (&buffers)[NUM_STREAMBUFFERS]) :
 {
 }
 
-bool CStream::Open(const char* filename, uint32 overrideSampleRate)
+namespace {
+IDecoder* OpenStreamDecoder(const char* path, uint32 overrideSampleRate, bool pathIsUtf8)
+{
+	const char* extension = strrchr(path, '.');
+	if (!extension) return nullptr;
+	if (!strcasecmp(extension, ".wav")) {
+#ifdef AUDIO_OAL_USE_SNDFILE
+		if (!pathIsUtf8) return new CSndFile(path);
+#endif
+		return new CWavFile(path, pathIsUtf8);
+	}
+#ifdef AUDIO_OAL_USE_MPG123
+	if (!strcasecmp(extension, ".mp3")) return new CMP3File(path, pathIsUtf8);
+	if (!strcasecmp(extension, ".adf")) return new CADFFile(path, pathIsUtf8);
+#endif
+	if (!strcasecmp(extension, ".vb")) return new CVbFile(path, overrideSampleRate);
+#ifdef AUDIO_OAL_USE_OPUS
+	if (!strcasecmp(extension, ".opus")) return new COpusFile(path);
+#endif
+	return nullptr;
+}
+
+bool ValidModStream(IDecoder* decoder)
+{
+	if (!decoder) return false;
+	decoder->FileOpen();
+	if (!decoder->IsOpened()) return false;
+	const uint32 rate = decoder->GetSampleRate();
+	if (rate < 1000 || rate > 192000 || decoder->GetChannels() < 1 || decoder->GetChannels() > 2)
+		return false;
+	const uint64 duration = uint64(decoder->GetSampleCount()) * 1000 / rate;
+	return duration > 0 && duration < INT32_MAX;
+}
+}
+
+bool CStream::Open(const char* filename, uint32 overrideSampleRate, bool pathIsUtf8)
 {
 	if (IsOpened() || !filename || strlen(filename) >= sizeof(m_aFilename)) return false;
 
@@ -1322,7 +1372,7 @@ bool CStream::Open(const char* filename, uint32 overrideSampleRate)
 
 // Be case-insensitive on linux (from https://github.com/OneSadCookie/fcaseopen/)
 #if !defined(_WIN32)
-	char *real = casepath(filename);
+	char *real = pathIsUtf8 ? nullptr : casepath(filename);
 	if (real) {
 		if (strlen(real) >= sizeof(m_aFilename)) {
 			free(real);
@@ -1339,64 +1389,54 @@ bool CStream::Open(const char* filename, uint32 overrideSampleRate)
 		
 	DEV("Stream %s\n", m_aFilename);
 
-	const char* extension = strrchr(m_aFilename, '.');
-	if (!extension) return false;
-	if (!strcasecmp(extension, ".wav"))
-#ifdef AUDIO_OAL_USE_SNDFILE
-		m_pSoundFile = new CSndFile(m_aFilename);
-#else
-		m_pSoundFile = new CWavFile(m_aFilename);
-#endif
-#ifdef AUDIO_OAL_USE_MPG123
-	else if (!strcasecmp(extension, ".mp3"))
-		m_pSoundFile = new CMP3File(m_aFilename);
-	else if (!strcasecmp(extension, ".adf")) {
+	// With the audio worker enabled, Close queues the former member pointers
+	// for deletion. Do not reuse them while resolving this new stream.
+	IDecoder* decoder = nullptr;
 #ifdef MODLOADER
-		if (const char* replacement = ModLoader_ResolveRadio(filename)) {
-			auto* radio = new CADFFile(replacement, true);
-			if (radio->HasUsableRadioLength()) m_pSoundFile = radio;
-			else {
-				delete radio;
-				m_pSoundFile = nullptr;
-				fprintf(stderr, "[modloader] Invalid radio replacement for %s; using stock audio.\n", filename);
+	if (!pathIsUtf8) {
+		const char* replacement = ModLoader_ResolveAudioStream(filename);
+#ifdef AUDIO_OAL_USE_MPG123
+		if (!replacement) replacement = ModLoader_ResolveRadio(filename);
+#endif
+		if (replacement) {
+			decoder = OpenStreamDecoder(replacement, overrideSampleRate, true);
+			if (!ValidModStream(decoder)) {
+				delete decoder;
+				decoder = nullptr;
+				fprintf(stderr, "[modloader] Invalid replacement for %s; using stock audio.\n", filename);
 			}
 		}
-		if (!m_pSoundFile)
-#endif
-			m_pSoundFile = new CADFFile(m_aFilename);
 	}
 #endif
-	else if (!strcasecmp(extension, ".VB"))
-		m_pSoundFile = new CVbFile(m_aFilename, overrideSampleRate);
-#ifdef AUDIO_OAL_USE_OPUS
-	else if (!strcasecmp(extension, ".opus"))
-		m_pSoundFile = new COpusFile(m_aFilename);
-#endif
-	else 
-		m_pSoundFile = nil;
+	if (!decoder) decoder = OpenStreamDecoder(m_aFilename, overrideSampleRate, pathIsUtf8);
 
-	if ( m_pSoundFile && m_pSoundFile->IsOpened() )
+	if (decoder && decoder->IsOpened() && (!pathIsUtf8 || ValidModStream(decoder)))
 	{
-		uint32 bufSize = m_pSoundFile->GetBufferSize();
+		const uint32 bufSize = decoder->GetBufferSize();
+		void* buffer = nullptr;
 		if(bufSize != 0) { // Otherwise it's deferred
-			m_pBuffer = malloc(bufSize);
-			ASSERT(m_pBuffer != nil);
+			buffer = malloc(bufSize);
+			if (!buffer) {
+				delete decoder;
+				return false;
+			}
 
-			DEV("AvgSamplesPerSec: %d\n", m_pSoundFile->GetAvgSamplesPerSec());
-			DEV("SampleCount: %d\n",      m_pSoundFile->GetSampleCount());
-			DEV("SampleRate: %d\n",       m_pSoundFile->GetSampleRate());
-			DEV("Channels: %d\n",         m_pSoundFile->GetChannels());
-			DEV("Buffer Samples: %d\n",   m_pSoundFile->GetBufferSamples());
-			DEV("Buffer sec: %f\n",       (float(m_pSoundFile->GetBufferSamples()) / float(m_pSoundFile->GetChannels())/ float(m_pSoundFile->GetSampleRate())));
-			DEV("Length MS: %02d:%02d\n", (m_pSoundFile->GetLength() / 1000) / 60, (m_pSoundFile->GetLength() / 1000) % 60);
+			DEV("AvgSamplesPerSec: %d\n", decoder->GetAvgSamplesPerSec());
+			DEV("SampleCount: %d\n",      decoder->GetSampleCount());
+			DEV("SampleRate: %d\n",       decoder->GetSampleRate());
+			DEV("Channels: %d\n",         decoder->GetChannels());
+			DEV("Buffer Samples: %d\n",   decoder->GetBufferSamples());
+			DEV("Buffer sec: %f\n",       (float(decoder->GetBufferSamples()) / float(decoder->GetChannels())/ float(decoder->GetSampleRate())));
+			DEV("Length MS: %02d:%02d\n", (decoder->GetLength() / 1000) / 60, (decoder->GetLength() / 1000) % 60);
 		}
+		m_pSoundFile = decoder;
+		m_pBuffer = buffer;
 #ifdef MULTITHREADED_AUDIO
 		m_bIExist = true;
 #endif
 		return true;
 	}
-	delete m_pSoundFile;
-	m_pSoundFile = nullptr;
+	delete decoder;
 	return false;
 }
 

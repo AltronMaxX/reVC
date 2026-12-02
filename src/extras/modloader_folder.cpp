@@ -324,8 +324,46 @@ static constexpr const char* RadioNames[] = {
     "vcpr.adf", "espant.adf", "emotion.adf", "wave.adf"
 };
 constexpr size_t AudioPrefixLength = sizeof("audio/") - 1;
-// The ADF reader uses fseek/ftell with a signed long on Windows.
-constexpr uint64_t MaxRadioBytes = (std::numeric_limits<int32_t>::max)();
+// The PC audio readers use file offsets bounded by signed 32-bit on Windows.
+constexpr uint64_t MaxAudioBytes = (std::numeric_limits<int32_t>::max)();
+constexpr uint64_t MaxFxtBytes = 1024 * 1024;
+constexpr size_t MaxFxtFiles = 256;
+constexpr size_t MaxUserTracks = 256;
+
+bool DirectChild(const std::string& key, const char* parent)
+{
+    const size_t len = std::char_traits<char>::length(parent);
+    return key.size() > len && key.compare(0, len, parent) == 0 &&
+        key.find('/', len) == std::string::npos;
+}
+
+bool EndsWith(const std::string& key, const char* suffix)
+{
+    const size_t len = std::char_traits<char>::length(suffix);
+    return key.size() >= len && key.compare(key.size() - len, len, suffix) == 0;
+}
+
+bool IsFxt(const std::string& key)
+{
+    return EndsWith(key, ".fxt") &&
+        (key.find('/') == std::string::npos || DirectChild(key, "text/") ||
+         DirectChild(key, "cleo_text/") || DirectChild(key, "cleo/cleo_text/"));
+}
+
+bool IsAudioStream(const std::string& key, bool mpg123)
+{
+    return DirectChild(key, "audio/") && (EndsWith(key, ".wav") || (mpg123 && EndsWith(key, ".mp3")));
+}
+
+bool Available(const std::string& modRoot, const File& file, uint64_t limit)
+{
+    if (file.path.empty()) return false;
+    const auto path = Utf8Path(file.path);
+    if (!RegularWithoutSymlinks(Utf8Path(modRoot), path)) return false;
+    std::error_code error;
+    const uintmax_t size = fs::file_size(path, error);
+    return !error && size && size <= limit;
+}
 
 const char* RadioName(const std::string& key, bool allowLoose)
 {
@@ -366,12 +404,17 @@ void Index::Clear()
     filesByPath_.clear();
     filesByName_.clear();
     radioByName_.clear();
+    audioStreams_.clear();
+    sfxDesc_ = {};
+    sfxData_ = {};
+    fxtFiles_.clear();
+    userTracks_.clear();
     menuRows_.clear();
     root_.clear();
     modloaderRoot_.clear();
 }
 
-bool Index::Scan(const std::string& gameRoot, ScanMode mode)
+bool Index::Scan(const std::string& gameRoot, ScanMode mode, NativeOptions options)
 {
     Clear();
     if (gameRoot.empty()) { Warn("Invalid game directory", gameRoot); return false; }
@@ -429,7 +472,8 @@ bool Index::Scan(const std::string& gameRoot, ScanMode mode)
             continue;
         }
         std::vector<fs::path> files;
-        bool containsRadioFiles = false;
+        bool containsNativeFiles = false;
+        const bool extraTypes = mode != ScanMode::RadioOnly;
         fs::recursive_directory_iterator entry(mod, fs::directory_options::skip_permission_denied, error), end;
         if (error) Warn("Cannot scan mod", PathText(mod));
         while (entry != end) {
@@ -439,36 +483,68 @@ bool Index::Scan(const std::string& gameRoot, ScanMode mode)
             else if (fs::is_symlink(status)) entry.disable_recursion_pending();
             else if (fs::is_directory(status)) {
                 const std::string leaf = PathText(path.filename());
+                const std::string relative = Fold(PathText(path.lexically_relative(mod)));
+                const bool nativeDirectory = relative == "audio" || (extraTypes &&
+                    (relative == "mp3" || relative == "text" || relative == "cleo" ||
+                     relative == "cleo_text" || relative == "cleo/cleo_text"));
                 if ((!leaf.empty() && leaf.front() == '.') || entry.depth() >= 64 ||
-                    (mode == ScanMode::RadioOnly && (entry.depth() != 0 || Fold(leaf) != "audio")))
+                    (mode != ScanMode::AllResources && !nativeDirectory))
                     entry.disable_recursion_pending();
             } else if (fs::is_regular_file(status)) files.push_back(path);
             entry.increment(error);
             if (error) { Warn("Cannot continue mod scan", PathText(mod)); error.clear(); }
         }
         std::sort(files.begin(), files.end(), Alphabetical);
+        File desc, data;
+        std::vector<File> tracks;
         for (const fs::path& path : files) {
             File file;
             file.path = PathText(path);
             file.relative = PathText(path.lexically_relative(mod));
             std::string key;
             if (!RelativeKey(file.relative, key)) continue;
-            const char* radioName = RadioName(key, true);
-            if (radioName) containsRadioFiles = true;
-            if (!row.enabled || Matches(selected.ignoreFiles, key) || (mode == ScanMode::RadioOnly && !radioName)) continue;
+            const char* radioName = options.audio && options.mpg123 ? RadioName(key, true) : nullptr;
+            const bool fxt = extraTypes && IsFxt(key);
+            const bool audioStream = extraTypes && options.audio && IsAudioStream(key, options.mpg123);
+            const bool sdt = extraTypes && options.audio && key == "audio/sfx.sdt";
+            const bool raw = extraTypes && options.audio && key == "audio/sfx.raw";
+            const bool userTrack = extraTypes && options.audio && options.mpg123 &&
+                DirectChild(key, "mp3/") && EndsWith(key, ".mp3");
+            const bool native = radioName || fxt || audioStream || sdt || raw || userTrack;
+            containsNativeFiles |= native;
+            if (!row.enabled || Matches(selected.ignoreFiles, key) || (mode != ScanMode::AllResources && !native)) continue;
             const uintmax_t size = fs::file_size(path, error);
             if (error || size > std::numeric_limits<uint64_t>::max()) { Warn("Cannot measure mod resource", file.path); continue; }
             file.size = static_cast<uint64_t>(size);
             file.priority = priority;
             file.menuRow = menuRows_.size();
-            if (radioName && size && size <= MaxRadioBytes)
+            if (radioName && size && size <= MaxAudioBytes)
                 SelectRadio(radioByName_, radioName, file, key.compare(0, AudioPrefixLength, "audio/") == 0);
+            if (audioStream && size && size <= MaxAudioBytes) Select(audioStreams_, key, file);
+            if (sdt && size && size <= MaxFxtBytes) desc = file;
+            if (raw && size && size <= MaxAudioBytes) data = file;
+            if (fxt && size && size <= MaxFxtBytes) {
+                // Retain the highest priorities, with deterministic tie order,
+                // without letting an oversized collection grow unbounded.
+                const auto where = std::upper_bound(fxtFiles_.begin(), fxtFiles_.end(), priority,
+                    [](int value, const File& candidate) { return value < candidate.priority; });
+                fxtFiles_.insert(where, file);
+                if (fxtFiles_.size() > MaxFxtFiles) fxtFiles_.erase(fxtFiles_.begin());
+            }
+            if (userTrack && size && size <= MaxAudioBytes && tracks.size() < MaxUserTracks)
+                tracks.push_back(file);
             if (mode == ScanMode::AllResources) {
                 Select(filesByPath_, key, file);
                 Select(filesByName_, Fold(PathText(path.filename())), file);
             }
         }
-        if (mode == ScanMode::AllResources || containsRadioFiles) menuRows_.push_back(std::move(row));
+        if (!desc.path.empty() && !data.path.empty() && (sfxDesc_.path.empty() || sfxDesc_.priority <= priority)) {
+            sfxDesc_ = std::move(desc);
+            sfxData_ = std::move(data);
+        }
+        if (!tracks.empty() && (userTracks_.empty() || userTracks_.front().priority <= priority))
+            userTracks_ = std::move(tracks);
+        if (mode == ScanMode::AllResources || containsNativeFiles) menuRows_.push_back(std::move(row));
     }
     // Attribute winning resources only. A higher-priority basename also
     // overrides a lower-priority exact path (same rule as Resolve()).
@@ -482,6 +558,10 @@ bool Index::Scan(const std::string& gameRoot, ScanMode mode)
             menuRows_[item.second.menuRow].loaded = true;
     }
     for (const auto& item : radioByName_) menuRows_[item.second.menuRow].loaded = true;
+    for (const auto& item : audioStreams_) menuRows_[item.second.menuRow].loaded = true;
+    if (!sfxDesc_.path.empty()) menuRows_[sfxDesc_.menuRow].loaded = true;
+    for (const auto& file : fxtFiles_) menuRows_[file.menuRow].loaded = true;
+    if (!userTracks_.empty()) menuRows_[userTracks_.front().menuRow].loaded = true;
     return true;
 }
 
@@ -546,12 +626,41 @@ const char* Index::ResolveRadio(const char* request) const
     const char* name = RadioName(Fold(request), false);
     if (!name) return nullptr;
     const auto found = radioByName_.find(name);
-    if (found == radioByName_.end()) return nullptr;
-    const auto path = Utf8Path(found->second.path);
-    if (!RegularWithoutSymlinks(Utf8Path(modloaderRoot_), path)) return nullptr;
-    std::error_code error;
-    const uintmax_t size = fs::file_size(path, error);
-    return !error && size && size <= MaxRadioBytes ? found->second.path.c_str() : nullptr;
+    return found != radioByName_.end() && Available(modloaderRoot_, found->second, MaxAudioBytes)
+        ? found->second.path.c_str() : nullptr;
+}
+
+const char* Index::ResolveAudioStream(const char* request) const
+{
+    if (!request || audioStreams_.empty()) return nullptr;
+    const std::string key = Fold(request);
+    const auto found = audioStreams_.find(key);
+    return found != audioStreams_.end() && Available(modloaderRoot_, found->second, MaxAudioBytes)
+        ? found->second.path.c_str() : nullptr;
+}
+
+bool Index::GetSfxBank(const char*& sdt, const char*& raw) const
+{
+    sdt = raw = nullptr;
+    if (!Available(modloaderRoot_, sfxDesc_, MaxFxtBytes) || !Available(modloaderRoot_, sfxData_, MaxAudioBytes))
+        return false;
+    sdt = sfxDesc_.path.c_str();
+    raw = sfxData_.path.c_str();
+    return true;
+}
+
+void Index::GetFxtFiles(std::vector<std::string>& paths) const
+{
+    paths.clear();
+    for (const auto& file : fxtFiles_)
+        if (Available(modloaderRoot_, file, MaxFxtBytes)) paths.push_back(file.path);
+}
+
+void Index::GetUserTracks(std::vector<std::string>& paths) const
+{
+    paths.clear();
+    for (const auto& file : userTracks_)
+        if (Available(modloaderRoot_, file, MaxAudioBytes)) paths.push_back(file.path);
 }
 
 } // namespace ModLoaderFolder

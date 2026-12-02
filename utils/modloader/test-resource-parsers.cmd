@@ -17,10 +17,18 @@ cl /nologo /utf-8 /std:c++17 /EHsc /W4 /WX /MT utils\modloader\test-mod-menu-sta
 if errorlevel 1 goto failed
 cl /nologo /utf-8 /std:c++17 /EHsc /W4 /WX /MT utils\modloader\test-mod-menu-text.cpp /Fobuild\resource-parser-tests\ /Febuild\resource-parser-tests\mod-menu-text-tests.exe
 if errorlevel 1 goto failed
+cl /nologo /utf-8 /std:c++17 /EHsc /W4 /WX /MT utils\modloader\test-fxt-text.cpp /Fobuild\resource-parser-tests\ /Febuild\resource-parser-tests\fxt-text-tests.exe
+if errorlevel 1 goto failed
+cl /nologo /utf-8 /std:c++17 /EHsc /W4 /WX /MT utils\modloader\test-sfx-bank.cpp /Fobuild\resource-parser-tests\ /Febuild\resource-parser-tests\sfx-bank-tests.exe
+if errorlevel 1 goto failed
 if /i "%~1"=="--build-only" goto built
 build\resource-parser-tests\mod-menu-state-tests.exe
 if errorlevel 1 goto failed
 build\resource-parser-tests\mod-menu-text-tests.exe
+if errorlevel 1 goto failed
+build\resource-parser-tests\fxt-text-tests.exe
+if errorlevel 1 goto failed
+build\resource-parser-tests\sfx-bank-tests.exe
 if errorlevel 1 goto failed
 build\resource-parser-tests\native-ui-tests.exe
 if errorlevel 1 goto failed

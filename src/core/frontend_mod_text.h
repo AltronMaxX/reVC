@@ -53,6 +53,13 @@ struct Text {
         glyphs[size] = 0;
     }
 
+    // GXT strings are already encoded for the active font atlas.
+    void AppendGlyphs(const std::uint16_t* value)
+    {
+        while (*value && size < Capacity) glyphs[size++] = *value++;
+        glyphs[size] = 0;
+    }
+
     void AppendUtf8(const std::string& value, Atlas atlas)
     {
         for (std::size_t i = 0; i < value.size() && size < Capacity;) {

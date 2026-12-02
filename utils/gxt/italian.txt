@@ -1470,10 +1470,10 @@ Non hai abbastanza soldi.
 Li hai presi tutti. Eccoti un piccolo extra...
 
 [FEM_ON]
-ON
+SÌ
 
 [FEM_OFF]
-OFF
+NO
 
 [FEM_YES]
 Sì
@@ -11398,6 +11398,9 @@ Fammi dare un'occhiata.
 [INT2_L:INTRO]
 no, no, no, aspetta...
 
+[INT3_N:INTRO]
+Oh, merda!
+
 {=================================== MISSION TABLE KENT1 ===================================}
 
 [KPM1_A:KENT1]
@@ -14591,13 +14594,13 @@ UCRAINO
 
 { new display menus }
 [FET_GFX]
-GRAPHICS SETUP
+IMPOSTAZIONI GRAFICHE
 
 [FED_MIP]
 MIP MAPPING
 
 [FED_AAS]
-ANTI ALIASING
+SMUSSATURA DEI BORDI
 
 [FED_FIL]
 TEXTURE FILTERING
@@ -14609,47 +14612,47 @@ BILINEAR
 TRILINEAR
 
 [FED_WND]
-WINDOWED
+IN FINESTRA
 
 [FED_FLS]
-FULLSCREEN
+SCHERMO INTERO
 
 [FED_BDL]
 SENZA BORDI
 
 [FEM_CSB]
-CUTSCENE BORDERS
+BANDE DEI FILMATI
 
 [FEM_SCF]
-SCREEN FORMAT
+MODALITÀ SCHERMO
 
 [FEM_ISL]
-MAP MEMORY USAGE
+MEMORIA DELLA MAPPA
 
 [FEM_LOW]
-LOW
+BASSO
 
 [FEM_MED]
-MEDIUM
+MEDIO
 
 [FEM_HIG]
-HIGH
+ALTO
 
 [FEM_2PR]
-PS2 ALPHA TEST
+TEST ALFA PS2
 
 [FEC_FRC]
-FREE CAM
+TELECAMERA LIBERA
 
 { Linux joy detection }
 [FEC_JOD]
-DETECT JOYSTICK
+RILEVA CONTROLLER
 
 [FEC_JPR]
-Press any key on the joystick of your choice that you want to use on the game, and it will be selected.
+Premi un pulsante sul controller che vuoi usare.
 
 [FEC_JDE]
-Detected joystick
+Controller rilevato
 
 { mission restart }
 [FET_RMS]
@@ -14659,28 +14662,28 @@ RIGIOCA MISSIONE
 RIGIOCA?
 
 [FED_VPL]
-VEHICLE PIPELINE
+RESA DEI VEICOLI
 
 [FED_PRM]
-PED RIM LIGHT
+LUCE DI CONTORNO
 
 [FED_RGL]
-ROAD GLOSS
+RIFLESSI SULLA STRADA
 
 [FED_CLF]
-COLOUR FILTER
+FILTRO COLORE
 
 [FED_WLM]
-WORLD LIGHTMAPS
+ILLUMINAZIONE DEL MONDO
 
 [FED_MBL]
-MOTION BLUR
+SFOCATURA IN MOVIMENTO
 
 [FEM_SIM]
-SIMPLE
+SEMPLICE
 
 [FEM_NRM]
-NORMAL
+NORMALE
 
 [FEM_MOB]
 MOBILE
@@ -14701,7 +14704,7 @@ XBOX
 INVERT PAD VERTICALLY
 
 [FEM_NON]
-NONE
+NESSUNO
 
 [FEC_DS2]
 DUALSHOCK 2
@@ -14722,19 +14725,19 @@ XBOX ONE CONTROLLER
 NINTENDO SWITCH CONTROLLER
 
 [FEC_TYP]
-GAMEPAD TYPE
+TIPO DI CONTROLLER
 
 [FET_AGS]
-GAMEPAD SETTINGS
+IMPOSTAZIONI CONTROLLER
 
 [FEM_AUT] { aspect ratio related }
 AUTO
 
 [FEM_PED]
-PED DENSITY
+DENSITÀ PEDONI
 
 [FEM_CAR]
-CAR DENSITY
+DENSITÀ DEL TRAFFICO
 
 [FEA_HRT]
 HRTF
@@ -14795,6 +14798,66 @@ Mirino automatico
 
 [FEC_WAL]
 Camminare
+
+[FEM_GBK]
+API GRAFICA
+
+[FEM_GAU]
+AUTOMATICO
+
+[FEM_GVK]
+VULKAN
+
+[FEM_GGL]
+OPENGL
+
+[FEM_GDX]
+DIRECT3D 12
+
+[FEM_SLA]
+Nessun salvataggio automatico
+
+[AUT_MSG]
+Partita salvata!
+
+[SKIP]
+Premi ~h~~k~~VEHICLE_ENTER_EXIT~~w~ per saltare la telefonata.
+
+[FML_CNT]
+Mod caricate:
+
+[FML_TTL]
+Mod
+
+[FML_MOD]
+Mod
+
+[FML_LDD]
+Caricata
+
+[FML_NXT]
+All'avvio
+
+[FML_NON]
+Nessuna mod disponibile
+
+[FML_UPD]
+Aggiorna Mod Loader per vedere l'elenco completo
+
+[FML_ERR]
+Impossibile salvare l'impostazione della mod
+
+[FML_LCK]
+Non puoi attivare o disattivare questa mod qui
+
+[FML_RST]
+Riavvia il gioco per applicare le modifiche
+
+[FML_APP]
+Le impostazioni si applicano all'avvio del gioco
+
+[FML_HLP]
+Invio: attiva/disattiva     Tab / Esc: indietro
 
 [DUMMY]
 THIS LABEL NEEDS TO BE HERE !!!

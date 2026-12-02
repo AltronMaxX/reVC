@@ -21,6 +21,9 @@ ARENA_BEGIN = 0x00400000
 ARENA_END = 0x00A20000
 PROTOCOL_MARKER = (0x53415652, 3, ARENA_BEGIN, ARENA_END, 52)
 MAX_IMAGE_BYTES = 512 * 1024 * 1024
+BUNDLED_RUNTIME = "legacy-runtime"
+REQUIRED_ASSET_DIRS = ("anim", "Audio", "data", "models", "TEXT", "txd")
+OPTIONAL_ASSET_DIRS = ("movies", "neo", "skins", "MP3")
 
 
 class LaunchError(Exception):
@@ -179,6 +182,53 @@ def validate_runtime(directory):
     return directory
 
 
+def runtime_layout(package):
+    package = Path(package).resolve(strict=True)
+    companion = package / BUNDLED_RUNTIME
+    if companion.is_symlink():
+        raise LaunchError("{} must be a real packaged runtime directory.".format(BUNDLED_RUNTIME))
+    if companion.exists():
+        if not companion.is_dir():
+            raise LaunchError("{} is not a directory.".format(BUNDLED_RUNTIME))
+        return validate_runtime(companion), package
+    return validate_runtime(package), None
+
+
+def matching_path(directory, name):
+    # The Windows game treats these names as case-insensitive. Fail instead
+    # of choosing arbitrarily if the Linux directory has conflicting names.
+    matches = [path for path in directory.iterdir() if path.name.casefold() == name.casefold()]
+    if len(matches) > 1:
+        raise LaunchError("Ambiguous game path {} in {}.".format(name, directory))
+    return matches[0] if matches else None
+
+
+def plan_asset_links(package, runtime):
+    """Preflight fixed game data only; never share either loader's mods."""
+    assets = {}
+    links = []
+    for name in REQUIRED_ASSET_DIRS + OPTIONAL_ASSET_DIRS:
+        destination = matching_path(runtime, name)
+        if destination is not None:
+            if not destination.is_dir():
+                raise LaunchError("{} exists but is not a usable asset directory.".format(destination))
+            assets[name] = destination
+            continue
+        source = matching_path(package, name)
+        if source is not None and source.is_dir():
+            # A relative target keeps the extracted package relocatable.
+            links.append((runtime / name, Path("..") / source.name))
+            assets[name] = source
+        elif name in REQUIRED_ASSET_DIRS:
+            raise LaunchError("Missing game directory {}. Extract this build into your Vice City directory.".format(name))
+
+    for directory, basename in (("models", "gta3.img"), ("data", "gta_vc.dat")):
+        asset = matching_path(assets[directory], basename)
+        if asset is None or not asset.is_file():
+            raise LaunchError("Missing {}/{}. Extract this build into your Vice City directory.".format(directory, basename))
+    return links
+
+
 def select_prefix(environment):
     explicit = "WINEPREFIX" in environment
     if explicit:
@@ -217,7 +267,7 @@ def find_wine(environment):
 
 def main(argv=None, runtime_directory=None):
     parser = argparse.ArgumentParser(description="Experimental original-ASI runtime on Linux through Wine. This is not native ELF ASI loading or universal mod compatibility.")
-    parser.add_argument("--check", action="store_true", help="inspect the sibling runtime and configuration only; execute nothing and create no files")
+    parser.add_argument("--check", action="store_true", help="inspect the packaged runtime and configuration only; execute nothing and create no files")
     arguments = list(sys.argv[1:] if argv is None else argv)
     separator = arguments.index("--") if "--" in arguments else len(arguments)
     options = parser.parse_args(arguments[:separator])
@@ -229,7 +279,7 @@ def main(argv=None, runtime_directory=None):
             raise LaunchError("This launcher is for Linux; on Windows run the matching reVC.exe directly.")
         if platform.machine().lower() not in ("x86_64", "amd64", "i386", "i486", "i586", "i686", "x86"):
             raise LaunchError("This package currently requires an x86/x86_64 Linux host and Wine capable of running Windows x86 programs.")
-        directory = validate_runtime(runtime_directory or Path(__file__).resolve().parent)
+        directory, package = runtime_layout(runtime_directory or Path(__file__).resolve().parent)
         environment = dict(os.environ)
         prefix, explicit = select_prefix(environment)
         wine = find_wine(environment)
@@ -238,6 +288,11 @@ def main(argv=None, runtime_directory=None):
             print("Wine: {}\nPrefix: {}".format(wine, prefix))
             print("No code executed. This does not certify Wine runtime behavior, ASI compatibility or safety.")
             return 0
+        if package is not None:
+            for link, target in plan_asset_links(package, directory):
+                # symlink_to fails if another path has appeared. Never
+                # replace a path to recover from a failed creation.
+                link.symlink_to(target, target_is_directory=True)
         if not explicit:
             # Create only the default prefix's parent. Wine owns initializing
             # its prefix; never reset, migrate or reconfigure an existing one.

@@ -13,7 +13,13 @@ env:
   PLATFORM: "win-amd64-librw_wgpu-oal"
 
 jobs:
+  mod-runtimes:
+    uses: ./.github/workflows/reVC_mod_runtimes.yml
+    with:
+      include_x64: true
+
   build:
+    needs: mod-runtimes
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -87,11 +93,36 @@ jobs:
           mv ./vendor/mpg123/dist/Win64/libmpg123-0.dll ./gamefiles/
           mv ./vendor/openal-soft/dist/Win64/OpenAL32.dll ./gamefiles/
 
-      - name: Include documented legacy-ASI directory
-        run: cmake -DREVC_PACKAGE_DIRECTORY=gamefiles -P utils/legacy-asi/stage-package.cmake
+      - name: Include updated GXT translations
+        run: cmake -DREVC_PACKAGE_DIRECTORY=gamefiles -P utils/gxt/stage-package.cmake
+
+      - name: Download matching x64 Mod Loader
+        uses: actions/download-artifact@v8
+        with:
+          name: reVC-runtime-modloader-x64
+          path: build/mod-runtimes/modloader-x64
+
+      - name: Download x86 Legacy ASI companion
+        uses: actions/download-artifact@v8
+        with:
+          name: reVC-runtime-legacy-x86
+          path: build/mod-runtimes/legacy-x86
+
+      - name: Include Mod Loader and Legacy ASI runtime
+        run: >-
+          cmake -DREVC_PACKAGE_DIRECTORY=gamefiles
+          -DREVC_MODLOADER_X64_DIRECTORY=build/mod-runtimes/modloader-x64
+          -DREVC_LEGACY_RUNTIME_DIRECTORY=build/mod-runtimes/legacy-x86
+          -DREVC_PACKAGE_PLATFORM=windows
+          -P utils/legacy-asi/stage-companion.cmake
 
       - name: Upload artifact
         uses: actions/upload-artifact@v6
         with:
           name: reVC_${{ matrix.buildtype }}_${{ env.PLATFORM }}${{ matrix.discord == 'ON' && '-discord' || '' }}
-          path: ./gamefiles/*
+          path: |
+            ./gamefiles/
+            !./gamefiles/.git
+            !./gamefiles/.git/**
+          include-hidden-files: true
+          if-no-files-found: error

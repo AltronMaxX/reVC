@@ -155,7 +155,14 @@ void ModLoader_Init()
     std::error_code ec;
     const auto root = std::filesystem::current_path(ec);
     if (ec) return;
-    state.initialized = state.index.Scan(root.string());
+    ModLoaderFolder::NativeOptions options;
+#ifndef AUDIO_OAL
+    options.audio = false;
+#endif
+#ifndef AUDIO_OAL_USE_MPG123
+    options.mpg123 = false;
+#endif
+    state.initialized = state.index.Scan(root.string(), ModLoaderFolder::ScanMode::AllResources, options);
 }
 
 void ModLoader_Shutdown()
@@ -188,6 +195,29 @@ bool ModLoader_SetMenuEnabled(const std::string& id, bool enabled)
 const char* ModLoader_ResolveRadio(const char* stockPath)
 {
     return State().initialized ? State().index.ResolveRadio(stockPath) : nullptr;
+}
+
+const char* ModLoader_ResolveAudioStream(const char* stockPath)
+{
+    return State().initialized ? State().index.ResolveAudioStream(stockPath) : nullptr;
+}
+
+bool ModLoader_GetSfxBank(const char*& sdt, const char*& raw)
+{
+    sdt = raw = nullptr;
+    return State().initialized && State().index.GetSfxBank(sdt, raw);
+}
+
+void ModLoader_GetFxtFiles(std::vector<std::string>& paths)
+{
+    paths.clear();
+    if (State().initialized) State().index.GetFxtFiles(paths);
+}
+
+void ModLoader_GetUserTracks(std::vector<std::string>& paths)
+{
+    paths.clear();
+    if (State().initialized) State().index.GetUserTracks(paths);
 }
 
 // Immutable startup index: install/remove mods and change profiles with the

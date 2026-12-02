@@ -8,7 +8,11 @@ on:
   workflow_dispatch:
 
 jobs:
+  mod-runtimes:
+    uses: ./.github/workflows/reVC_mod_runtimes.yml
+
   build:
+    needs: mod-runtimes
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -80,12 +84,29 @@ jobs:
           cp docs/ModLoader.md gamefiles/modloader/.data/reVC-ModLoader.md
           cp utils/modloader/linux-modloader.ini.example gamefiles/modloader/.data/modloader.ini.example
 
-      - name: Include documented legacy-ASI directory
-        run: cmake -DREVC_PACKAGE_DIRECTORY=gamefiles -P utils/legacy-asi/stage-package.cmake
+      - name: Include updated GXT translations
+        run: cmake -DREVC_PACKAGE_DIRECTORY=gamefiles -P utils/gxt/stage-package.cmake
+
+      - name: Download the bundled x86 Legacy ASI runtime
+        uses: actions/download-artifact@v8
+        with:
+          name: reVC-runtime-legacy-x86
+          path: build/mod-runtimes/legacy-x86
+
+      - name: Include Legacy ASI with the Wine launcher
+        run: >
+          cmake -DREVC_PACKAGE_DIRECTORY=gamefiles
+          -DREVC_LEGACY_RUNTIME_DIRECTORY=build/mod-runtimes/legacy-x86
+          -DREVC_PACKAGE_PLATFORM=linux
+          -P utils/legacy-asi/stage-companion.cmake
 
       - name: Upload artifact
         uses: actions/upload-artifact@v6
         with:
           name: ${{ steps.artname.outputs.name }}
-          path: ./gamefiles/*
+          path: |
+            ./gamefiles/
+            !./gamefiles/.git
+            !./gamefiles/.git/**
           include-hidden-files: true
+          if-no-files-found: error

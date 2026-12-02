@@ -1,6 +1,12 @@
 #include "common.h"
 #ifdef MODLOADER
 #include "modloader.h"
+#include "fxt_text.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <vector>
 #endif
 
 #include "FileMgr.h"
@@ -15,6 +21,56 @@
 wchar WideErrorString[25];
 
 CText TheText;
+
+#ifdef MODLOADER
+namespace {
+
+FxtText::Table& ModText()
+{
+	static FxtText::Table table;
+	return table;
+}
+
+void LoadModText()
+{
+	std::vector<std::string> paths;
+	ModLoader_GetFxtFiles(paths);
+	if (paths.empty()) return;
+
+	auto atlas = FrontendModText::Atlas::Latin;
+#ifdef MORE_LANGUAGES
+	if (FrontEndMenuManager.m_PrefsLanguage == CMenuManager::LANGUAGE_RUSSIAN)
+		atlas = FrontendModText::Atlas::Russian;
+	else if (FrontEndMenuManager.m_PrefsLanguage == CMenuManager::LANGUAGE_UKRAINIAN)
+		atlas = FrontendModText::Atlas::Ukrainian;
+#endif
+
+	std::vector<char> bytes(FxtText::MaxFileBytes + 1);
+	std::size_t remaining = FxtText::MaxTotalBytes;
+	FxtText::Table next;
+	// The index orders lower priority first. Reserve the limited byte and
+	// key budgets for higher-priority files before filling in other labels.
+	for (auto path = paths.rbegin(); path != paths.rend(); ++path) {
+		if (!remaining) break;
+		const auto nativePath = std::filesystem::u8path(*path);
+		const auto limit = (std::min)(remaining, FxtText::MaxFileBytes);
+		std::error_code error;
+		const auto expected = std::filesystem::file_size(nativePath, error);
+		if (error || !expected || expected > limit) continue;
+		std::ifstream file(nativePath, std::ios::binary);
+		if (!file) continue;
+		file.read(bytes.data(), static_cast<std::streamsize>(expected + 1));
+		const auto length = static_cast<std::size_t>(file.gcount());
+		remaining -= (std::min)(length, remaining);
+		if (file.bad() || length != expected) continue;
+		next.Clear();
+		next.Overlay(std::string_view(bytes.data(), length), atlas);
+		ModText().AddFallbacks(next);
+	}
+}
+
+} // namespace
+#endif
 
 CText::CText(void)
 {
@@ -109,12 +165,18 @@ CText::Load(void)
 	keyArray.Update(data.chars);
 	CFileMgr::CloseFile(file);
 	CFileMgr::SetDir("");
+#ifdef MODLOADER
+	LoadModText();
+#endif
 }
 
 void
 CText::Unload(void)
 {
 	CMessages::ClearAllMessagesDisplayedByGame();
+#ifdef MODLOADER
+	ModText().Clear();
+#endif
 	keyArray.Unload();
 	data.Unload();
 	mission_keyArray.Unload();
@@ -138,6 +200,20 @@ CText::Get(const char *key)
 		outstr = mission_keyArray.Search(key, mission_data.chars, &result);
 #else
 		outstr = mission_keyArray.Search(key, &result);
+#endif
+
+#ifdef MODLOADER
+	if (auto* replacement = ModText().Find(key)) {
+		if (!result || FxtText::IsRadioLabel(key))
+			return replacement->glyphs.data();
+		// Many older consumers copy localized stock text to fixed-size buffers.
+		// Only the audited radio labels can expand; other existing labels may
+		// be replaced with an equal-sized or shorter literal string.
+		std::size_t available = 0;
+		while (available < replacement->size && outstr[available]) ++available;
+		if (replacement->size <= available)
+			return replacement->glyphs.data();
+	}
 #endif
 	return outstr;
 }

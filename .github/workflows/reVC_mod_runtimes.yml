@@ -1,0 +1,126 @@
+name: reVC bundled mod runtimes
+
+on:
+  workflow_call:
+    inputs:
+      include_x64:
+        description: Build the Mod Loader plugin set for the Windows x64 game
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  legacy-x86:
+    name: Legacy ASI and Mod Loader | D3D9 x86
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Test combined native and Legacy ASI packages
+        run: cmake -P utils/legacy-asi/tests/companion_package_tests.cmake
+
+      - name: Verify GXT keys for all shipped languages
+        run: node utils/gxt/test-localization.cjs
+
+      - uses: microsoft/setup-msbuild@v3
+        with:
+          vs-version: '[17.0,18.0)'
+
+      - name: Generate the separate Win32 game project
+        shell: pwsh
+        run: ./premake5.exe --with-librw --with-legacy-asi --no-git-hash vs2022
+
+      - name: Build the x86 game, launcher and bootstrap
+        # These Premake projects use a combined configuration name and the
+        # real MSBuild Win32 platform. Build dependencies before the core.
+        shell: cmd
+        run: |
+          msbuild build/legacy-asi/librw.vcxproj /m:1 /nr:false /p:Configuration="Release win-x86-librw_d3d9-oal" /p:Platform=Win32
+          if errorlevel 1 exit /b 1
+          msbuild build/legacy-asi/legacy-bootstrap.vcxproj /m:1 /nr:false /p:Configuration="Release win-x86-librw_d3d9-oal" /p:Platform=Win32
+          if errorlevel 1 exit /b 1
+          msbuild build/legacy-asi/legacy-launcher.vcxproj /m:1 /nr:false /p:Configuration="Release win-x86-librw_d3d9-oal" /p:Platform=Win32
+          if errorlevel 1 exit /b 1
+          msbuild build/legacy-asi/reVC.vcxproj /m:1 /nr:false /p:Configuration="Release win-x86-librw_d3d9-oal" /p:Platform=Win32
+
+      - name: Build and verify the Win32 Mod Loader plugins
+        shell: pwsh
+        run: ./utils/modloader/build.ps1 -Architecture x86 -Jobs 2
+
+      - name: Assemble the matching Win32 runtime
+        shell: pwsh
+        run: |
+          $package = Join-Path $PWD 'build/modloader-dist/x86'
+          $game = Join-Path $PWD 'bin/win-x86-librw_d3d9-oal-legacy/Release'
+          $runtime = @(
+            "$game/reVC.exe",
+            "$game/reVC-game.exe",
+            "$game/reVC-core.dll",
+            'vendor/mpg123/dist/Win32/libmpg123-0.dll',
+            'vendor/openal-soft/dist/Win32/OpenAL32.dll',
+            'vendor/libsndfile/dist/Win32/libsndfile-1.dll'
+          )
+          foreach ($binary in $runtime) {
+            # Inspect PE headers without executing any of these files.
+            $stream = [IO.File]::OpenRead((Resolve-Path -LiteralPath $binary).Path)
+            $reader = [IO.BinaryReader]::new($stream)
+            try {
+              if ($reader.ReadUInt16() -ne 0x5A4D) { throw "Not a PE file: $binary" }
+              $stream.Position = 0x3C
+              $stream.Position = $reader.ReadUInt32()
+              if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x014C) {
+                throw "Not a Win32 x86 binary: $binary"
+              }
+            } finally { $reader.Dispose() }
+            Copy-Item -LiteralPath $binary -Destination $package
+          }
+          cmake "-DREVC_PACKAGE_DIRECTORY=$package" -P utils/legacy-asi/stage-package.cmake
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath docs/LegacyASI.md,docs/ModCompatibility.md -Destination $package
+
+          # Only the project-built Mod Loader is shipped, not original ASI mods.
+          $manifest = Join-Path $package 'legacy-asi/enabled.ini'
+          $template = 'utils/legacy-asi/package/legacy-asi/enabled.ini'
+          if ((Get-FileHash -LiteralPath $manifest).Hash -ne (Get-FileHash -LiteralPath $template).Hash) {
+            throw 'The packaged legacy ASI manifest must be the empty opt-in template.'
+          }
+          $asis = @(Get-ChildItem -LiteralPath $package -Recurse -Force -File -Filter '*.asi')
+          if ($asis.Count -ne 1 -or $asis[0].FullName -ne (Join-Path $package 'modloader.asi')) {
+            throw 'Only the project-built Mod Loader ASI may be shipped.'
+          }
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: reVC-runtime-legacy-x86
+          path: build/modloader-dist/x86/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+  modloader-x64:
+    name: Mod Loader | Windows x64
+    if: inputs.include_x64
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build and verify the x64 Mod Loader plugins
+        shell: pwsh
+        run: ./utils/modloader/build.ps1 -Architecture x64 -Jobs 2
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: reVC-runtime-modloader-x64
+          path: build/modloader-dist/x64/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3

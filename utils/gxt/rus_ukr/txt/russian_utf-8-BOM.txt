@@ -14523,6 +14523,42 @@ DUALSENSE
 Идти
 
 { end of file }
+[FML_CNT]
+Загружено модов:
+
+[FML_TTL]
+Моды
+
+[FML_MOD]
+Мод
+
+[FML_LDD]
+Загружен
+
+[FML_NXT]
+При запуске
+
+[FML_NON]
+Нет доступных модов
+
+[FML_UPD]
+Обновите Mod Loader для полного списка
+
+[FML_ERR]
+Не удалось сохранить настройку
+
+[FML_LCK]
+Этот мод нельзя переключить здесь
+
+[FML_RST]
+Перезапустите игру, чтобы применить изменения
+
+[FML_APP]
+Настройки применяются при запуске игры
+
+[FML_HLP]
+Enter: переключить     Tab / Esc: назад
+
 [DUMMY]
 THIS LABEL NEEDS TO BE HERE !!!
 AS THE LAST LABEL DOES NOT GET COMPILED!!

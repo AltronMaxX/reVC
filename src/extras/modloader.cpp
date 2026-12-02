@@ -48,14 +48,12 @@ modloader_reVC_t modloader_reVC_share = {};
 std::string previousEnvironment;
 bool environmentChanged, environmentExisted;
 std::filesystem::path menuStatePath;
-#if defined(AUDIO_OAL) && defined(AUDIO_OAL_USE_MPG123)
-ModLoaderFolder::Index& RadioIndex()
+ModLoaderFolder::Index& NativeIndex()
 {
     static ModLoaderFolder::Index index;
     return index;
 }
-bool radioIndexReady;
-#endif
+bool nativeIndexReady;
 
 using VisitMods = int (__cdecl*)(void (__cdecl*)(void*, const char*, const char*, unsigned), void*);
 
@@ -321,13 +319,18 @@ void ModLoader_Init()
     if (!written || written >= required) return;
     path.resize(written);
     const auto gameRoot = std::filesystem::path(path).parent_path();
-#if defined(AUDIO_OAL) && defined(AUDIO_OAL_USE_MPG123)
-    // Built into the game: the optional Windows loader has no ADF plugin.
+    // Built into the game so FXT and PC audio are not tied to Windows plugins.
     const auto rootUtf8 = gameRoot.generic_u8string();
-    radioIndexReady = RadioIndex().Scan(
-        std::string(reinterpret_cast<const char*>(rootUtf8.data()), rootUtf8.size()),
-        ModLoaderFolder::ScanMode::RadioOnly);
+    ModLoaderFolder::NativeOptions options;
+#ifndef AUDIO_OAL
+    options.audio = false;
 #endif
+#ifndef AUDIO_OAL_USE_MPG123
+    options.mpg123 = false;
+#endif
+    nativeIndexReady = NativeIndex().Scan(
+        std::string(reinterpret_cast<const char*>(rootUtf8.data()), rootUtf8.size()),
+        ModLoaderFolder::ScanMode::NativeExtras, options);
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
     if (!ModuleImage(path.c_str()).HasBootstrap()) {
         fprintf(stderr, "[modloader] Ignoring incompatible ASI: expected a matching-architecture reVC build.\n");
@@ -404,12 +407,11 @@ bool ModLoader_GetMenuRows(std::vector<ModMenu::ResourceRow>& rows)
             if (complete) rows.swap(snapshot.rows);
         } else complete = false; // Old package: an unknown count is not zero.
     }
-#if defined(AUDIO_OAL) && defined(AUDIO_OAL_USE_MPG123)
-    std::vector<ModMenu::ResourceRow> radio;
-    if (radioIndexReady && RadioIndex().GetMenuRows(radio)) {
+    std::vector<ModMenu::ResourceRow> native;
+    if (nativeIndexReady && NativeIndex().GetMenuRows(native)) {
         std::map<std::string, std::size_t> byId;
         for (std::size_t i = 0; i < rows.size(); ++i) byId.emplace(rows[i].id, i);
-        for (auto& row : radio) {
+        for (auto& row : native) {
             const auto result = byId.emplace(row.id, rows.size());
             if (result.second) rows.push_back(std::move(row));
             else {
@@ -421,7 +423,6 @@ bool ModLoader_GetMenuRows(std::vector<ModMenu::ResourceRow>& rows)
             }
         }
     }
-#endif
     return complete;
 }
 
@@ -433,25 +434,41 @@ bool ModLoader_SetMenuEnabled(const std::string& id, bool enabled)
         return candidate.id == id && candidate.manageable;
     });
     if (row == rows.end()) return false;
-#if defined(AUDIO_OAL) && defined(AUDIO_OAL_USE_MPG123)
-    if (radioIndexReady) {
-        std::vector<ModMenu::ResourceRow> radio;
-        if (RadioIndex().GetMenuRows(radio) &&
-            std::any_of(radio.begin(), radio.end(), [&id](const ModMenu::ResourceRow& entry) { return entry.id == id; }))
-            return RadioIndex().SetMenuEnabled(id, enabled);
+    if (nativeIndexReady) {
+        std::vector<ModMenu::ResourceRow> native;
+        if (NativeIndex().GetMenuRows(native) &&
+            std::any_of(native.begin(), native.end(), [&id](const ModMenu::ResourceRow& entry) { return entry.id == id; }))
+            return NativeIndex().SetMenuEnabled(id, enabled);
     }
-#endif
     return !menuStatePath.empty() && ModMenu::SetEnabled(menuStatePath, id, enabled);
 }
 
 const char* ModLoader_ResolveRadio(const char* stockPath)
 {
-#if defined(AUDIO_OAL) && defined(AUDIO_OAL_USE_MPG123)
-    return radioIndexReady ? RadioIndex().ResolveRadio(stockPath) : nullptr;
-#else
-    (void)stockPath;
-    return nullptr;
-#endif
+    return nativeIndexReady ? NativeIndex().ResolveRadio(stockPath) : nullptr;
+}
+
+const char* ModLoader_ResolveAudioStream(const char* stockPath)
+{
+    return nativeIndexReady ? NativeIndex().ResolveAudioStream(stockPath) : nullptr;
+}
+
+bool ModLoader_GetSfxBank(const char*& sdt, const char*& raw)
+{
+    sdt = raw = nullptr;
+    return nativeIndexReady && NativeIndex().GetSfxBank(sdt, raw);
+}
+
+void ModLoader_GetFxtFiles(std::vector<std::string>& paths)
+{
+    paths.clear();
+    if (nativeIndexReady) NativeIndex().GetFxtFiles(paths);
+}
+
+void ModLoader_GetUserTracks(std::vector<std::string>& paths)
+{
+    paths.clear();
+    if (nativeIndexReady) NativeIndex().GetUserTracks(paths);
 }
 
 bool ModLoader_StopCdStreamThread()

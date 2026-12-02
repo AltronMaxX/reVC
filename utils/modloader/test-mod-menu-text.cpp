@@ -24,6 +24,14 @@ int main()
     Text clipped;
     clipped.AppendUtf8(std::string(1000, 'x'), Atlas::Latin);
     assert(clipped.size == Text::Capacity && clipped.glyphs[Text::Capacity] == 0);
+    const std::uint16_t localizedBase[] = { 0x94, 0xAB, ':', 0 };
+    Text count;
+    count.AppendGlyphs(localizedBase);
+    count.Append(u" 42+   [Tab]", Atlas::Latin);
+    assert(count.size == 15 && count.glyphs[0] == 0x94 && count.glyphs[1] == 0xAB &&
+           count.glyphs[4] == '4' && count.glyphs[14] == ']' && count.glyphs[15] == 0);
+    clipped.AppendGlyphs(localizedBase);
+    assert(clipped.size == Text::Capacity && clipped.glyphs[Text::Capacity] == 0);
     assert(Glyph('t', Atlas::Ukrainian) == 'y' && Glyph(0x0442, Atlas::Ukrainian) == 't');
     assert(Glyph(0x10FFFF, Atlas::Russian) == '?');
 }

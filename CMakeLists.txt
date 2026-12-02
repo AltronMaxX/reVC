@@ -153,7 +153,14 @@ add_subdirectory(src)
 
 # ── CPack / install ───────────────────────────────────────────────────────────
 if(${PROJECT}_INSTALL)
-    install(DIRECTORY gamefiles/ DESTINATION ".")
+    # The gamefiles submodule still contains the original GXT versions.
+    # Avoid copying them over the project-owned localization when installing.
+    install(DIRECTORY gamefiles/ DESTINATION "."
+        REGEX "/TEXT/(american|french|german|italian|spanish|russian|ukrainian)\\.gxt$" EXCLUDE)
+    install(FILES
+        res/TEXT/american.gxt res/TEXT/french.gxt res/TEXT/german.gxt
+        res/TEXT/italian.gxt res/TEXT/spanish.gxt res/TEXT/russian.gxt res/TEXT/ukrainian.gxt
+        DESTINATION "TEXT")
 
     if(LIBRW_PLATFORM_NULL)
         set(platform "-null")
