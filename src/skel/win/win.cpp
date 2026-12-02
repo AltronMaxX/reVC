@@ -54,6 +54,10 @@
 #include "windowssession.h"
 #include "platform.h"
 #include "crossplatform.h"
+#ifdef MODLOADER
+#include "modloader.h"
+#endif
+#include "legacy_asi.h"
 
 #define MAX_SUBSYSTEMS		(16)
 
@@ -331,6 +335,11 @@ void _psCreateFolder(LPCSTR path)
  */
 const char *_psGetUserFilesFolder()
 {
+#ifdef REVC_LEGACY_ASI_BUNDLED
+	static const char legacyUserFiles[] = "userfiles-legacy";
+	_psCreateFolder(legacyUserFiles);
+	return legacyUserFiles;
+#else
 #ifdef USE_MY_DOCUMENTS
 	HKEY hKey = NULL;
 
@@ -367,6 +376,7 @@ const char *_psGetUserFilesFolder()
 	strcpy(szUserFiles, "userfiles");
 	_psCreateFolder(szUserFiles);
 	return szUserFiles;
+#endif
 #endif
 }
 
@@ -2317,6 +2327,9 @@ WinMain(HINSTANCE instance,
 		CMDSTR cmdLine, 
 		int cmdShow)
 {
+#ifdef REVC_LEGACY_ASI
+	if (!LegacyAsi::ReserveAddressSpace()) return 1;
+#endif
 	MSG message;
 	RwV2d pos;
 	RwInt32 argc, i;
@@ -2340,6 +2353,9 @@ WinMain(HINSTANCE instance,
 	 * Initialize the platform independent data.
 	 * This will in turn initialize the platform specific data...
 	 */
+#ifdef MODLOADER
+	ModLoaderContext modloaderContext;
+#endif
 	if( RsEventHandler(rsINITIALIZE, nil) == rsEVENTERROR )
 	{
 		return FALSE;
@@ -2581,7 +2597,11 @@ WinMain(HINSTANCE instance,
 					case GS_INIT_LOGO_MPEG:
 					{
 						if ( !startupDeactivate )
+#ifdef MODLOADER
+							ModLoader_PlayMovieInWindow_Logo(cmdShow, "movies\\Logo.mpg");
+#else
 							PlayMovieInWindow(cmdShow, "movies\\Logo.mpg");
+#endif
 						gGameState = GS_LOGO_MPEG;
 						TRACE("gGameState = GS_LOGO_MPEG;");
 						break;
@@ -2620,9 +2640,15 @@ WinMain(HINSTANCE instance,
 #endif
 						
 						if ( FrontEndMenuManager.OS_Language == LANG_FRENCH || FrontEndMenuManager.OS_Language == LANG_GERMAN )
+#ifdef MODLOADER
+							ModLoader_PlayMovieInWindow_GTAtitles(cmdShow, "movies\\GTAtitlesGER.mpg");
+						else
+							ModLoader_PlayMovieInWindow_GTAtitles(cmdShow, "movies\\GTAtitles.mpg");
+#else
 							PlayMovieInWindow(cmdShow, "movies\\GTAtitlesGER.mpg");
 						else
 							PlayMovieInWindow(cmdShow, "movies\\GTAtitles.mpg");
+#endif
 						
 						gGameState = GS_INTRO_MPEG;
 						TRACE("gGameState = GS_INTRO_MPEG;");
@@ -2747,7 +2773,11 @@ WinMain(HINSTANCE instance,
 						{
 							if (psRefreshAndGetWindowMinimizedPause())
 								break;
+#ifdef MODLOADER
+							ModLoader_InitialiseGame();
+#else
 							InitialiseGame();
+#endif
 							FrontEndMenuManager.m_bGameNotLoaded = false;
 							gGameState = GS_PLAYING_GAME;
 							TRACE("gGameState = GS_PLAYING_GAME;");
@@ -2783,7 +2813,11 @@ WinMain(HINSTANCE instance,
 							CGame::currLevel = (eLevelName)TheMemoryCard.GetLevelToLoad();
 						}
 #else
+#ifdef MODLOADER
+						ModLoader_InitialiseGame();
+#else
 						InitialiseGame();
+#endif
 
 						FrontEndMenuManager.m_bGameNotLoaded = false;
 #endif

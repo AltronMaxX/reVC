@@ -1,0 +1,423 @@
+diff --git a/deps/boost/boost/config/compiler/visualc.hpp b/deps/boost/boost/config/compiler/visualc.hpp
+index 93908ce..ec58951 100644
+--- a/deps/boost/boost/config/compiler/visualc.hpp
++++ b/deps/boost/boost/config/compiler/visualc.hpp
+@@ -291,7 +291,7 @@
+ #if (_MSC_VER > 1900)
+ #  if defined(BOOST_ASSERT_CONFIG)
+ #     error "Unknown compiler version - please run the configure tests and report the results"
+-#  else
++#  elif !defined(REVC_MODLOADER_KNOWN_V143) || _MSC_VER < 1930 || _MSC_VER > 1944
+ #     pragma message("Unknown compiler version - please run the configure tests and report the results")
+ #  endif
+ #endif
+diff --git a/include/modloader/modloader_reVC.h b/include/modloader/modloader_reVC.h
+index 18f0dd5..3cbe538 100644
+--- a/include/modloader/modloader_reVC.h
++++ b/include/modloader/modloader_reVC.h
+@@ -107,6 +107,15 @@ typedef struct {
+     const char* (*RegisterAndGetSplashFile_Unsafe)(const char* filepath);
+     const char* (*GetAnimFile_Unsafe)(const char* filepath);
+ 
++    // reVC reference ABI reserves these two file-open callback slots.
++    int32_t (*CFileMgr__OpenFile0)(const char* file, const char* mode);
++    int32_t (*CFileMgr__OpenFile1)(int* self, const char* file, const char* mode);
++
++    // reVC_test_fix extension: request cooperative streaming-worker shutdown.
++    // The host wakes and joins the worker before freeing its stream resources.
++    void (*StopCdStreamThread)();
++    void (*PrepareCdStreamThread)();
++
+ } modloader_reVC_callback_table_t;
+ 
+ typedef struct modloader_reVC_t {
+@@ -125,4 +134,4 @@ typedef struct modloader_reVC_t {
+ 
+ } modloader_reVC_t;
+ 
+-typedef int (*modloader_fInitFromREVC)(modloader_reVC_t*);
+\ No newline at end of file
++typedef int (*modloader_fInitFromREVC)(modloader_reVC_t*);
+diff --git a/src/core/folder.cpp b/src/core/folder.cpp
+index 7ffe286..cc3cedb 100644
+--- a/src/core/folder.cpp
++++ b/src/core/folder.cpp
+@@ -14,7 +14,10 @@ using namespace modloader;
+ void Loader::FolderInformation::Clear()
+ {
+     mods.clear();
+-    profiles.clear();
++    // Each Profile destructor removes its references from the remaining list.
++    // clear() destroys nodes before unlinking the whole list on MSVC, exposing
++    // already-destroyed profiles to that traversal. Unlink each node first.
++    RemoveProfiles();
+     current_profile = nullptr;
+ }
+ 
+diff --git a/src/core/loader.cpp b/src/core/loader.cpp
+index 0c0df10..b2a2282 100644
+--- a/src/core/loader.cpp
++++ b/src/core/loader.cpp
+@@ -8,6 +8,9 @@
+ #include <modloader/modloader_re3.h>
+ #include <modloader/modloader_reVC.h>
+ #include <unicode.hpp>
++#include "../../build-revc/mod_menu_state.h"
++#include <cwchar>
++#include <sstream>
+ using namespace modloader;
+ 
+ #ifndef NDEBUG
+@@ -22,6 +25,111 @@ REGISTER_ML_NULL();
+ // Mod Loader object
+ Loader loader;
+ 
++namespace {
++bool ReVCBundledX86Layout(bool& bundled)
++{
++    bundled = false;
++#ifndef _WIN64
++    // The host chooses a fixed executable-relative ASI filename. Use this
++    // module's own name, not a configurable path or an environment variable,
++    // to select the matching plugin directory for a shared game root.
++    HMODULE module = nullptr;
++    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
++                            reinterpret_cast<LPCWSTR>(&loader), &module)) return false;
++    wchar_t fileName[MAX_PATH];
++    const DWORD length = GetModuleFileNameW(module, fileName, MAX_PATH);
++    if (!length || length >= MAX_PATH) return false;
++    const wchar_t* name = fileName;
++    for (const wchar_t* p = fileName; *p; ++p)
++        if (*p == L'\\' || *p == L'/') name = p + 1;
++    bundled = _wcsicmp(name, L"modloader-x86.asi") == 0;
++    // Don't scan the x64 tree (or the current directory) if the dedicated
++    // package was not installed completely.
++    if (bundled && !IsDirectoryA("modloader/.data/x86/plugins")) return false;
++#endif
++    return true;
++}
++
++std::string ReVCModNameUtf8(const std::string& name)
++{
++    wchar_t wide[MAX_PATH];
++    char utf8[MAX_PATH * 4];
++    const int wideLength = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, name.c_str(), -1, wide, MAX_PATH);
++    if (!wideLength) return {};
++    const int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, wideLength,
++                                         utf8, sizeof(utf8), nullptr, nullptr);
++    return length ? std::string(utf8, length - 1) : std::string{};
++}
++
++bool ReadReVCDisabledMods(std::set<std::string>& disabled)
++{
++    // The game's directory is current at loader startup. Snapshot once: the
++    // hidden file is not a profile and the watcher must never apply it live.
++    const DWORD folder = GetFileAttributesW(L"modloader");
++    if (folder == INVALID_FILE_ATTRIBUTES || (folder & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
++    const HANDLE file = CreateFileW(L"modloader\\.revc-disabled", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
++                                   nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
++    if (file == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_FILE_NOT_FOUND;
++    BY_HANDLE_FILE_INFORMATION info = {};
++    char bytes[ModMenu::MaxStateBytes];
++    LARGE_INTEGER length = {};
++    DWORD size = 0;
++    const bool read = GetFileType(file) == FILE_TYPE_DISK && GetFileInformationByHandle(file, &info) &&
++        !(info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
++        GetFileSizeEx(file, &length) && length.QuadPart >= 0 && length.QuadPart <= sizeof(bytes) &&
++        ReadFile(file, bytes, static_cast<DWORD>(length.QuadPart), &size, nullptr) && size == length.QuadPart;
++    CloseHandle(file);
++    if (!read) return false;
++    std::istringstream stream{std::string(bytes, size)};
++    return ModMenu::ParseDisabled(stream, disabled);
++}
++}
++
++void Loader::ReadReVCMenuState()
++{
++    this->revcMenuDisabled.clear();
++    this->revcMenuPolicyValid = ReadReVCDisabledMods(this->revcMenuDisabled);
++    if (!this->revcMenuPolicyValid) Log("Cannot read modloader/.revc-disabled safely; resource mods will not be installed.");
++}
++
++bool Loader::IsReVCMenuDisabled(const std::string& folderName) const
++{
++    if (this->game_id != MODLOADER_GAME_REVC) return false;
++    return !this->revcMenuPolicyValid ||
++        this->revcMenuDisabled.count(ModMenu::NormalizeId(ReVCModNameUtf8(folderName))) != 0;
++}
++
++bool Loader::VisitReVCMods(ReVCModVisitor visitor, void* context)
++{
++    if (!visitor) return false;
++    if (!this->bRunning) return true; // No mod directory, no installed resources.
++    if (this->game_id != MODLOADER_GAME_REVC) return false;
++    // Called on the host main thread, not from the file-watcher thread. Only
++    // installed resources count, not the plug-ins or empty mod directories.
++    auto mods = this->mods.GetModsByName();
++    if (mods.size() > 4096) return false;
++    for (const ModInformation& mod : mods)
++    {
++        const std::string label = ReVCModNameUtf8(mod.menu_name);
++        const std::string id = ModMenu::NormalizeId(label);
++        const bool installed = std::any_of(mod.files.begin(), mod.files.end(),
++            [](const decltype(mod.files)::value_type& entry) { return entry.second.IsInstalled(); });
++        const bool blocked = !this->revcMenuPolicyValid || !ModMenu::IsValidId(id) ||
++            this->mods.Profile().IsIgnoring() || this->mods.Profile().IsIgnored(mod.GetName());
++        const bool disabled = this->revcMenuDisabled.count(id) != 0;
++        visitor(context, id.c_str(), label.c_str(),
++                (installed ? 1u : 0u) | (blocked ? 2u : 0u) | (disabled ? 4u : 0u));
++    }
++    return true;
++}
++
++// Optional API: old game builds and old DLLs retain the existing bridge ABI.
++extern "C" int __declspec(dllexport) __cdecl modloader_VisitReVCMods(Loader::ReVCModVisitor visitor, void* context)
++{
++    try { return loader.VisitReVCMods(visitor, context) ? 1 : 0; }
++    catch (...) { return 0; }
++}
++
+ /*
+  * DllMain
+  *      Entry-point
+@@ -108,6 +216,7 @@ bool Loader::InitFromREVC(modloader_reVC_t* modloader_reVC_share)
+     // TODO check modloader_reVC_share->reVC_version?
+ 
+     assert(modloader_reVC_share != nullptr);
++    if (!ReVCBundledX86Layout(this->revcBundledX86)) return false;
+ 
+     auto& gvm = injector::address_manager::singleton();
+     gvm.set_name("Mod Loader");
+@@ -298,8 +407,8 @@ void Loader::Startup(uint8_t game_id)
+             MakeSureStringIsDirectory(MakeSureStringIsDirectory(this->localAppDataPath = appDataPath).append("modloader"));
+ 
+         // Setup basic path variables
+-        this->dataPath    = "modloader/.data/";
+-        this->pluginPath  = "modloader/.data/plugins/";
++        this->dataPath    = this->revcBundledX86 ? "modloader/.data/x86/" : "modloader/.data/";
++        this->pluginPath  = this->dataPath + "plugins/";
+         this->profilesPath= "modloader/.profiles/";
+ 
+         // Setup config file names
+@@ -334,6 +443,7 @@ void Loader::Startup(uint8_t game_id)
+             std::string unique_id;
+             unique_id += "10"; // version of the hashing method, increase if it changes
+             unique_id += hash_as_string;
++            if (this->revcBundledX86) unique_id += "-x86-root";
+ 
+             this->localAppDataPath += unique_id;
+             this->commonAppDataPath += unique_id;
+@@ -380,6 +490,7 @@ void Loader::Startup(uint8_t game_id)
+         this->StartupMenu();
+         this->LoadPlugins();        // Load plugins at /modloader/.data/plugins
+         this->BeforeFirstScan();
++        if (game_id == MODLOADER_GAME_REVC) this->ReadReVCMenuState();
+         this->ScanAndUpdate();      // Search and install mods at /modloader
+         this->StartupWatcher();     // Startups the automatic refresher
+ 
+diff --git a/src/core/loader.hpp b/src/core/loader.hpp
+index 2ed37d9..45163e0 100644
+--- a/src/core/loader.hpp
++++ b/src/core/loader.hpp
+@@ -228,6 +228,7 @@ class Loader : public modloader_t
+                 friend struct PriorityPred<ModInformation>;
+                 FolderInformation&          parent;         // Owner of this mod
+                 std::string                 path;           // Path for this mod (relative to game dir), normalized
++                std::string                 menu_name;      // Original folder spelling for the reVC frontend
+                 std::string                 name;           // Name for this mod, this is the filename in path (normalized)
+                 std::map<std::string, FileInformation>  files; // Files inside this mod
+                 Status                      status;         // Mod status
+@@ -236,7 +237,7 @@ class Loader : public modloader_t
+             public:
+                 // Initializer
+                 ModInformation(std::string name, FolderInformation& parent, uint64_t id)
+-                    : name(NormalizePath(std::move(name))), parent(parent), status(Status::Unchanged), ignored(false)
++                    : parent(parent), menu_name(name), name(NormalizePath(std::move(name))), status(Status::Unchanged), ignored(false)
+                 {
+                     this->id = id;
+                     this->priority = default_priority;
+@@ -483,6 +484,7 @@ class Loader : public modloader_t
+         uint64_t        currentFileId;          // Current id for the unique file id (hibit is set)
+         
+         // Directories
++        bool            revcBundledX86 = false;  // Shared-root reVC x86 layout, selected by our module name
+         std::string     gamePath;               // Full game path
+         std::string     dataPath;               // .data path
+         std::string     profilesPath;           // .profiles path
+@@ -506,6 +508,10 @@ class Loader : public modloader_t
+         // Mod Profiles
+         std::string modprof_cmd;    // -modprof <modname> received from command line (modname content)
+ 
++        std::set<std::string> revcMenuDisabled;
++        bool revcMenuPolicyValid = true;
++        void ReadReVCMenuState();
++
+         // Shared Data
+         std::map<std::string, modloader_shdata_t> shdata;   // Shared data between plugins
+ 
+@@ -560,6 +566,9 @@ class Loader : public modloader_t
+         bool InitFromREVC(struct modloader_reVC_t*);
+         void Startup(uint8_t game_id);
+         void Shutdown();
++        using ReVCModVisitor = void (__cdecl*)(void*, const char*, const char*, unsigned);
++        bool VisitReVCMods(ReVCModVisitor visitor, void* context);
++        bool IsReVCMenuDisabled(const std::string& folderName) const;
+         
+         // Logging functions
+         static void LogGameVersion();
+diff --git a/src/core/logging.cpp b/src/core/logging.cpp
+index 0fef100..74162e3 100644
+--- a/src/core/logging.cpp
++++ b/src/core/logging.cpp
+@@ -35,7 +35,7 @@ void Loader::OpenLog()
+ void Loader::TruncateLog()
+ {
+     // Clears the ammount of bytes written...
+-    auto path = this->gamePath + "modloader/modloader.log";
++    auto path = this->gamePath + (this->revcBundledX86 ? "modloader/modloader-x86.log" : "modloader/modloader.log");
+     numBytesInLog = 0;
+     
+     if(logfile == nullptr)
+diff --git a/src/core/modinfo.cpp b/src/core/modinfo.cpp
+index c5b223a..afe572f 100644
+--- a/src/core/modinfo.cpp
++++ b/src/core/modinfo.cpp
+@@ -233,7 +233,7 @@ void Loader::ModInformation::InstallNecessaryFiles()
+  */
+ Loader::ModInformation& Loader::ModInformation::UpdateIgnoreStatus()
+ {
+-    this->ignored = parent.Profile().IsIgnored(this->GetName());
++    this->ignored = parent.Profile().IsIgnored(this->GetName()) || loader.IsReVCMenuDisabled(this->menu_name);
+     return *this;
+ }
+ 
+diff --git a/src/plugins/gta3/std.data/data_traits/ide.cpp b/src/plugins/gta3/std.data/data_traits/ide.cpp
+index 936e187..2d9ffe3 100644
+--- a/src/plugins/gta3/std.data/data_traits/ide.cpp
++++ b/src/plugins/gta3/std.data/data_traits/ide.cpp
+@@ -319,13 +319,8 @@ const char* RegisterAndGetIdeFilePathRE(const char* filepath)
+     
+     DataPlugin* dataPlugin = static_cast<DataPlugin*>(plugin_ptr);
+     auto it = dataPlugin->ideFiles.find(filename);
+-    if (it != dataPlugin->ideFiles.end())
+-    {
+-        std::string fullpath = it->second->fullpath();
+-        //dataPlugin->ideFiles.erase(it);
+-        static_result = fullpath;
+-    }
+-
++    if (it == dataPlugin->ideFiles.end()) return filepath;
++    static_result = it->second->fullpath();
+     return static_result.empty() ? filepath : static_result.c_str();
+ }
+ 
+diff --git a/src/plugins/gta3/std.data/data_traits/ipl.cpp b/src/plugins/gta3/std.data/data_traits/ipl.cpp
+index 8fe3538..28bb9e0 100644
+--- a/src/plugins/gta3/std.data/data_traits/ipl.cpp
++++ b/src/plugins/gta3/std.data/data_traits/ipl.cpp
+@@ -26,13 +26,8 @@ const char* RegisterAndGetIplFilePathRE(const char* filepath)
+ 
+     DataPlugin* dataPlugin = static_cast<DataPlugin*>(plugin_ptr);
+     auto it = dataPlugin->iplFiles.find(filename);
+-    if (it != dataPlugin->iplFiles.end())
+-    {
+-        std::string fullpath = it->second->fullpath();
+-        //dataPlugin->iplFiles.erase(it);
+-        static_result = fullpath;
+-    }
+-
++    if (it == dataPlugin->iplFiles.end()) return filepath;
++    static_result = it->second->fullpath();
+     return static_result.empty() ? filepath : static_result.c_str();
+ }
+ 
+diff --git a/src/plugins/gta3/std.stream/backend.cpp b/src/plugins/gta3/std.stream/backend.cpp
+index 0f23aef..b986f77 100644
+--- a/src/plugins/gta3/std.stream/backend.cpp
++++ b/src/plugins/gta3/std.stream/backend.cpp
+@@ -6,6 +6,7 @@
+  */
+ #include <stdinc.hpp>
+ #include "streaming.hpp"
++#include <atomic>
+ using namespace modloader;
+ 
+ extern "C"
+@@ -135,6 +136,23 @@ uint32_t CdStreamSync( int32_t streamID )
+  *  Streaming thread
+  *      This thread reads pieces from cd images and in mod loader on disk files
+  */
++static std::atomic<bool> reVCStreamStopRequested(false);
++
++static void PrepareREVCStreamThread()
++{
++    // Called by the host before CreateThread, not from the worker: an early
++    // shutdown request must never be overwritten when the worker is scheduled.
++    reVCStreamStopRequested.store(false, std::memory_order_release);
++}
++
++static void StopREVCStreamThread()
++{
++    reVCStreamStopRequested.store(true, std::memory_order_release);
++    const HANDLE semaphore = *modloader_reVC->reVC_addr_table->p_gCdStreamSema;
++    if (semaphore)
++        ReleaseSemaphore(semaphore, 1, nullptr);
++}
++
+ int __stdcall CdStreamThread()
+ {
+     HANDLE* pSemaphore = nullptr;
+@@ -163,7 +181,11 @@ int __stdcall CdStreamThread()
+         CAbstractStreaming::AbctFileHandle* sfile = nullptr;
+         
+         // Wait until there's something to be loaded...
+-        WaitForSingleObject(*pSemaphore, -1);
++        if (WaitForSingleObject(*pSemaphore, INFINITE) != WAIT_OBJECT_0)
++            break;
++        if (plugin_ptr->loader->game_id == MODLOADER_GAME_REVC &&
++            reVCStreamStopRequested.load(std::memory_order_acquire))
++            break;
+         
+         // Take the stream index from the queue
+         int i = GetFirstInQueue(pQueue);
+@@ -595,7 +617,12 @@ void CAbstractStreaming::Patch()
+         if(game_id == MODLOADER_GAME_RE3)
+             modloader_re3->callback_table->CdStreamThread = +[] { CdStreamThread(); };
+         else if(game_id == MODLOADER_GAME_REVC)
++        {
++            reVCStreamStopRequested.store(false, std::memory_order_release);
++            modloader_reVC->callback_table->StopCdStreamThread = StopREVCStreamThread;
++            modloader_reVC->callback_table->PrepareCdStreamThread = PrepareREVCStreamThread;
+             modloader_reVC->callback_table->CdStreamThread = +[] { CdStreamThread(); };
++        }
+         else
+             MakeJMP(0x406560, raw_ptr(CdStreamThread));
+ 
+diff --git a/src/plugins/gta3/std.text/text.cpp b/src/plugins/gta3/std.text/text.cpp
+index 897e764..21026a3 100644
+--- a/src/plugins/gta3/std.text/text.cpp
++++ b/src/plugins/gta3/std.text/text.cpp
+@@ -148,6 +148,8 @@ int TextPlugin::GetBehaviour(modloader::file& file)
+     {
+         if(file.is_ext("fxt"))
+         {
++            // reVC loads FXT overlays natively, without legacy text detours.
++            if(loader->game_id == MODLOADER_GAME_REVC) return MODLOADER_BEHAVIOUR_NO;
+             file.behaviour = file.hash | is_fxt_mask;
+             return MODLOADER_BEHAVIOUR_YES;
+         }
+diff --git a/src/translator/gta3/vc/reVC.hpp b/src/translator/gta3/vc/reVC.hpp
+index ecc797c..4dd08f0 100644
+--- a/src/translator/gta3/vc/reVC.hpp
++++ b/src/translator/gta3/vc/reVC.hpp
+@@ -92,7 +92,9 @@ static void VC_REVC(std::map<memory_pointer_raw, memory_pointer_raw>& map)
+         map[0x5B8AFC] = &vcemu_pMaxInfoForModel;// -> &ms_aInfoForModel[MAX_INFO_FOR_MODEL]
+         // DONT CHANGE THE FOLLOWING LINE, CHANGE THE MAPPING ABOVE INSTEAD!!! Maybe change the 0x14 sizeof /////////////
+ #ifdef _WIN64
+-        vcemu_pMaxInfoForModel = *mem_ptr(0x40D014).get<char*>() + (0x1C * *mem_ptr(xVc(0x4102B2)).get<uint32_t>());
++        // The host's native CStreamingInfo has 8-byte alignment and four bytes
++        // of tail padding; the plugin's packed view describes only its fields.
++        vcemu_pMaxInfoForModel = *mem_ptr(0x40D014).get<char*>() + (0x20 * *mem_ptr(xVc(0x4102B2)).get<uint32_t>());
+ #else
+         vcemu_pMaxInfoForModel = *mem_ptr(0x40D014).get<char*>() + (0x14 * *mem_ptr(xVc(0x4102B2)).get<uint32_t>());
+ #endif

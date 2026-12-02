@@ -171,7 +171,7 @@ public:
 	CStream(ALuint *sources, ALuint (&buffers)[NUM_STREAMBUFFERS]);
 	~CStream();
 	void   Delete();
-	bool   Open(const char *filename, uint32 overrideSampleRate = 32000);
+	bool   Open(const char *filename, uint32 overrideSampleRate = 32000, bool pathIsUtf8 = false);
 	void   Close();
 	
 	bool   IsOpened();

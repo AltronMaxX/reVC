@@ -7240,7 +7240,7 @@ ORIGINAL-EINSTELLG. WIEDERHERGESTELLT
 HARDWARE NICHT VERFÜGBAR - ORIGINAL-EINSTELLG. WIEDERHERGESTELLT
 
 [FEA_3DH]
-AUDIO HARDWARE
+AUDIOGERÄT
 
 [FEA_SPK]
 BOXEN KONFIGURATION
@@ -7249,10 +7249,10 @@ BOXEN KONFIGURATION
 DISTANZ-DARSTELLG.
 
 [FEM_VSC]
-FRAME SYNC
+VERT. SYNCHRONISIERUNG
 
 [FEM_FRM]
-FRAME LIMITER
+FPS-LIMIT
 
 [FEM_MM]
 HAUPTMENÜ
@@ -7462,7 +7462,7 @@ OPTION NICHT VERFÜGBAR
 MAUS, CURSOR ZUM BEWEGEN - BILD AUFW., BILD ABW., MAUSRAD ZUM ZOOMEN, L - LEGENDE
 
 [FEA_MP3]
-MP3 PLAYER
+MP3-PLAYER
 
 [NO_PCCD]
 Bitte legen Sie die GTA Vice City Disk ein, oder drücken Sie ESC zum Abbrechen
@@ -11984,6 +11984,9 @@ Das ist die Pole Position Stripper-Bar. Solltest du bei Gelegenheit mal reinscha
 [_A:LAWYER3]
 Arrgh! Ach, du lieber Gott! Du! Meine Güte, ich brauch 'ne neue Hose!
 
+[LAW3_A:LAWYER3]
+Arrgh! Ach, du lieber Gott! Du! Meine Güte, ich brauch 'ne neue Hose!
+
 [LAW3_B:LAWYER3]
 Hey, diese Psychos aus dem Norden haben angerufen. Sie kommen bald hier runter.
 
@@ -14663,7 +14666,7 @@ MITTEL
 HOCH
 
 [FEM_2PR]
-PS2 ALPHA TEST
+PS2-ALPHATEST
 
 [FEC_FRC]
 FREIE KAMERA
@@ -14698,7 +14701,7 @@ GLÄNZENDE STRAßEN
 FARBFILTER
 
 [FED_WLM]
-WELT LIGHTMAPS
+WELTBELEUCHTUNG
 
 [FED_MBL]
 BEWEGUNGSUNSCHÄRFE
@@ -14710,7 +14713,7 @@ SIMPEL
 NORMAL
 
 [FEM_MOB]
-MOBILE
+MOBIL
 
 [FED_MFX]
 MATFX
@@ -14728,7 +14731,7 @@ XBOX
 PAD VERTIKAL INVERTIEREN
 
 [FEM_NON]
-NONE
+OHNE
 
 [FEC_DS2]
 DUALSHOCK 2
@@ -14758,10 +14761,10 @@ KONTROLLEREINSTELLUNGEN
 AUTO
 
 [FEM_PED]
-PED DENSITY
+FUSSGÄNGERDICHTE
 
 [FEM_CAR]
-CAR DENSITY
+VERKEHRSDICHTE
 
 [FEA_HRT]
 HRTF
@@ -14822,6 +14825,66 @@ Automatisches Zielen
 
 [FEC_WAL]
 Gehen
+
+[FEM_GBK]
+GRAFIK-API
+
+[FEM_GAU]
+AUTOMATISCH
+
+[FEM_GVK]
+VULKAN
+
+[FEM_GGL]
+OPENGL
+
+[FEM_GDX]
+DIRECT3D 12
+
+[FEM_SLA]
+Keine automatische Speicherung
+
+[AUT_MSG]
+Spiel gespeichert!
+
+[SKIP]
+Drücke ~h~~k~~VEHICLE_ENTER_EXIT~~w~, um den Anruf zu überspringen.
+
+[FML_CNT]
+Geladene Mods:
+
+[FML_TTL]
+Mods
+
+[FML_MOD]
+Mod
+
+[FML_LDD]
+Geladen
+
+[FML_NXT]
+Beim Start
+
+[FML_NON]
+Keine Mods verfügbar
+
+[FML_UPD]
+Mod Loader für die vollständige Liste aktualisieren
+
+[FML_ERR]
+Mod-Einstellung konnte nicht gespeichert werden
+
+[FML_LCK]
+Dieser Mod kann hier nicht umgeschaltet werden
+
+[FML_RST]
+Spiel neu starten, um Änderungen anzuwenden
+
+[FML_APP]
+Einstellungen gelten ab dem nächsten Spielstart
+
+[FML_HLP]
+Enter: umschalten     Tab / Esc: zurück
 
 [DUMMY]
 THIS LABEL NEEDS TO BE HERE !!!

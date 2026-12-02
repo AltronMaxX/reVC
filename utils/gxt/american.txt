@@ -14523,6 +14523,42 @@ Auto aiming
 Walk
 
 { end of file }
+[FML_CNT]
+Mods loaded:
+
+[FML_TTL]
+Mods
+
+[FML_MOD]
+Mod
+
+[FML_LDD]
+Loaded
+
+[FML_NXT]
+Next start
+
+[FML_NON]
+No mods available
+
+[FML_UPD]
+Update Mod Loader for the full list
+
+[FML_ERR]
+Could not save mod setting
+
+[FML_LCK]
+This mod cannot be changed here
+
+[FML_RST]
+Restart the game to apply changes
+
+[FML_APP]
+Settings apply when the game starts
+
+[FML_HLP]
+Enter: toggle     Tab / Esc: back
+
 [DUMMY]
 THIS LABEL NEEDS TO BE HERE !!!
 AS THE LAST LABEL DOES NOT GET COMPILED

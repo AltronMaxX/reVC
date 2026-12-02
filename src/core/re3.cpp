@@ -51,6 +51,7 @@
 
 #include "crossplatform.h"
 #include "framepacing.h"
+#include "remastered_ui.h"
 
 #ifndef _WIN32
 #include "assert.h"
@@ -212,7 +213,13 @@ CustomFrontendOptionsPopulate(void)
 #define MINI_CASE_SENSITIVE
 #include "ini.h"
 
+#ifdef REVC_LEGACY_ASI_BUNDLED
+// Both executables run in the same game directory, but video settings belong
+// to different backends and must not overwrite one another.
+mINI::INIFile ini("reVC-legacy.ini");
+#else
 mINI::INIFile ini("reVC.ini");
+#endif
 mINI::INIStructure cfg;
 
 bool ReadIniIfExists(const char *cat, const char *key, uint32 *out)
@@ -507,6 +514,9 @@ bool LoadINISettings()
 {
 	if (!ini.read(cfg))
 		return false;
+	ReadIniIfExists("Interface", "MoneyLeadingZeros", &RemasteredUI::MoneyLeadingZeros);
+	ReadIniIfExists("Loading", "ScreenCount", &RemasteredUI::ScreenCount);
+	RemasteredUI::ClampSettings();
 
 #ifdef IMPROVED_VIDEOMODE
 	ReadIniIfExists("VideoMode", "Width", &FrontEndMenuManager.m_nPrefsWidth);
@@ -660,6 +670,9 @@ bool LoadINISettings()
 
 void SaveINISettings()
 {
+	RemasteredUI::ClampSettings();
+	StoreIni("Interface", "MoneyLeadingZeros", RemasteredUI::MoneyLeadingZeros);
+	StoreIni("Loading", "ScreenCount", RemasteredUI::ScreenCount);
 #ifdef IMPROVED_VIDEOMODE
 	StoreIni("VideoMode", "Width", FrontEndMenuManager.m_nPrefsWidth);
 	StoreIni("VideoMode", "Height", FrontEndMenuManager.m_nPrefsHeight);

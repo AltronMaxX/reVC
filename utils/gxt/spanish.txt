@@ -11108,6 +11108,27 @@ y el otro se encarga de los vuelos.
 [INT2_K:INTRO]
 Ahora operan fuera de Méjico
 
+[INT2_M:INTRO]
+Tienen una granja en Panamá.
+
+[INT2_N:INTRO]
+Vale, de acuerdo, escuchad:
+
+[INT2_O:INTRO]
+cuando lleguemos, ¿me quedo en el coche
+
+[INT2_P:INTRO]
+o queréis que vaya con vosotros?
+
+[INT2_Q:INTRO]
+No, quédate en el coche.
+
+[INT2_R:INTRO]
+¿Sabéis qué? Me lo he pensado.
+
+[INT2_S:INTRO]
+Voy a vigilar el coche.
+
 [INT3_A:INTRO]
 Bien, son los del helicóptero.
 
@@ -14462,10 +14483,10 @@ AJUSTES DE MANDO
 AUTO
 
 [FEM_PED]
-PED DENSITY
+DENSIDAD DE PEATONES
 
 [FEM_CAR]
-CAR DENSITY
+DENSIDAD DE TRÁFICO
 
 [FEA_HRT]
 HRTF
@@ -14528,6 +14549,66 @@ Apuntado automático
 Caminar
 
 { end of file }
+[FEM_GBK]
+API GRÁFICA
+
+[FEM_GAU]
+AUTOMÁTICA
+
+[FEM_GVK]
+VULKAN
+
+[FEM_GGL]
+OPENGL
+
+[FEM_GDX]
+DIRECT3D 12
+
+[FEM_SLA]
+No hay guardado automático
+
+[AUT_MSG]
+¡Partida guardada!
+
+[SKIP]
+Pulsa ~h~~k~~VEHICLE_ENTER_EXIT~~w~ para omitir la llamada.
+
+[FML_CNT]
+Mods cargados:
+
+[FML_TTL]
+Mods
+
+[FML_MOD]
+Mod
+
+[FML_LDD]
+Cargado
+
+[FML_NXT]
+Al iniciar
+
+[FML_NON]
+No hay mods disponibles
+
+[FML_UPD]
+Actualiza Mod Loader para ver la lista completa
+
+[FML_ERR]
+No se pudo guardar el ajuste del mod
+
+[FML_LCK]
+Este mod no se puede activar ni desactivar aquí
+
+[FML_RST]
+Reinicia el juego para aplicar los cambios
+
+[FML_APP]
+Los ajustes se aplican al iniciar el juego
+
+[FML_HLP]
+Intro: activar/desactivar     Tab / Esc: volver
+
 [DUMMY]
 THIS LABEL NEEDS TO BE HERE !!!
 AS THE LAST LABEL DOES NOT GET COMPILED

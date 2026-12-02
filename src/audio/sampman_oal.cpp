@@ -35,8 +35,10 @@
 #include "sampman.h"
 
 #include "oal/aldlist.h"
+#include "oal/audio_file.h"
 #include "oal/channel.h"
 #include "oal/oal_utils.h"
+#include "oal/sfx_bank.h"
 
 #include <utility>
 #ifdef MULTITHREADED_AUDIO
@@ -59,6 +61,9 @@
 #include "Frontend.h"
 #include "MusicManager.h"
 #include "Timer.h"
+#ifdef MODLOADER
+#include "modloader.h"
+#endif
 #ifdef AUDIO_OAL_USE_OPUS
 #include <opusfile.h>
 #endif
@@ -114,6 +119,7 @@ int32 _nSampleDataEndOffset;
 int32 nPedSlotSfx[MAX_PEDSFX];
 int32 nPedSlotSfxAddr[MAX_PEDSFX];
 uint8 nCurrentPedSlot;
+static size_t pedSlotBytes = PED_BLOCKSIZE;
 
 #ifdef FIX_BUGS
 uint32 gPlayerTalkSfx = UINT32_MAX;
@@ -136,6 +142,7 @@ struct tMP3Entry {
 
 	tMP3Entry *pNext;
 	char *pLinkPath;
+	bool pathIsUtf8 = false; // Native Mod Loader paths, unlike Win32 shortcuts.
 };
 
 uint32 nNumMP3s;
@@ -723,6 +730,34 @@ _FindMP3s(void)
 	FindClose(hFind);
 }
 
+#if defined(MODLOADER) && defined(AUDIO_OAL_USE_MPG123)
+static bool
+FindModMP3s()
+{
+	std::vector<std::string> paths;
+	ModLoader_GetUserTracks(paths);
+	if (!aStream[0]) return false;
+	tMP3Entry** next = &_pMP3List;
+	uint32 total = 0;
+	for (const auto& path : paths) {
+		if (!aStream[0]->Open(path.c_str(), 32000, true)) continue;
+		const uint32 length = aStream[0]->GetLengthMS();
+		aStream[0]->Close();
+		if (!length || length > uint32(INT32_MAX) - total) continue;
+		auto* entry = new tMP3Entry{};
+		entry->pLinkPath = new char[path.size() + 1];
+		memcpy(entry->pLinkPath, path.c_str(), path.size() + 1);
+		entry->pathIsUtf8 = true;
+		entry->nTrackLength = length;
+		*next = entry;
+		next = &entry->pNext;
+		total += length;
+		++nNumMP3s;
+	}
+	return nNumMP3s != 0;
+}
+#endif
+
 static void
 _DeleteMP3Entries(void)
 {
@@ -879,6 +914,7 @@ cSampleManager::Initialise(void)
 		}
 
 		nCurrentPedSlot = 0;
+		pedSlotBytes = PED_BLOCKSIZE;
 	}
 
 	{
@@ -937,29 +973,45 @@ cSampleManager::Initialise(void)
 	}
 
 #ifdef AUDIO_CACHE
+	bool stockCacheLoaded = false;
+	bool streamReplacements = false;
 	FILE *cacheFile = fcaseopen("audio\\sound.cache", "rb");
 	if(cacheFile) {
-		debug("Loadind audio cache (If game crashes around here, then your cache is corrupted, remove audio/sound.cache)\n");
-		fread(nStreamLength, sizeof(uint32), TOTAL_STREAMED_SOUNDS, cacheFile);
+		stockCacheLoaded = fread(nStreamLength, sizeof(uint32), TOTAL_STREAMED_SOUNDS, cacheFile) == TOTAL_STREAMED_SOUNDS;
 		fclose(cacheFile);
-	} else {
-		debug("Cannot load audio cache\n");
+	}
+	if (!stockCacheLoaded)
+		for (auto& length : nStreamLength) length = 0;
 #endif
 
-		for(int32 i = 0; i < TOTAL_STREAMED_SOUNDS; i++) {
-			if(aStream[0] && (
-#ifdef PS2_AUDIO_PATHS
-			                     aStream[0]->Open(PS2StreamedNameTable[i], IsThisTrackAt16KHz(i) ? 16000 : 32000) ||
-#endif
-			                     aStream[0]->Open(StreamedNameTable[i], IsThisTrackAt16KHz(i) ? 16000 : 32000))) {
-				uint32 tatalms = aStream[0]->GetLengthMS();
-				aStream[0]->Close();
-
-				nStreamLength[i] = tatalms;
-			} else
-				USERERROR("Can't open '%s'\n", StreamedNameTable[i]);
-		}
+	for(int32 i = 0; i < TOTAL_STREAMED_SOUNDS; i++) {
 #ifdef AUDIO_CACHE
+		bool replacement = false;
+#ifdef MODLOADER
+		replacement = ModLoader_ResolveAudioStream(StreamedNameTable[i]) != nullptr;
+#ifdef PS2_AUDIO_PATHS
+		replacement |= ModLoader_ResolveAudioStream(PS2StreamedNameTable[i]) != nullptr;
+#endif
+#ifdef AUDIO_OAL_USE_MPG123
+		replacement |= ModLoader_ResolveRadio(StreamedNameTable[i]) != nullptr;
+#endif
+		streamReplacements |= replacement;
+#endif
+		if (stockCacheLoaded && !replacement) continue;
+#endif
+		if(aStream[0] && (
+#ifdef PS2_AUDIO_PATHS
+			aStream[0]->Open(PS2StreamedNameTable[i], IsThisTrackAt16KHz(i) ? 16000 : 32000) ||
+#endif
+			aStream[0]->Open(StreamedNameTable[i], IsThisTrackAt16KHz(i) ? 16000 : 32000))) {
+			nStreamLength[i] = aStream[0]->GetLengthMS();
+			aStream[0]->Close();
+		} else
+			USERERROR("Can't open '%s'\n", StreamedNameTable[i]);
+	}
+#ifdef AUDIO_CACHE
+	// Never persist the duration of modded radio or dialogue in the stock cache.
+	if (!stockCacheLoaded && !streamReplacements) {
 		cacheFile = fcaseopen("audio\\sound.cache", "wb");
 		if(cacheFile) {
 			debug("Saving audio cache\n");
@@ -985,16 +1037,22 @@ cSampleManager::Initialise(void)
 			return FALSE;
 		}
 
-		nSampleBankMemoryStartAddress[SFX_BANK_PED_COMMENTS] = (uintptr)malloc(PED_BLOCKSIZE * MAX_PEDSFX);
-		ASSERT(nSampleBankMemoryStartAddress[SFX_BANK_PED_COMMENTS] != 0);
+		nSampleBankMemoryStartAddress[SFX_BANK_PED_COMMENTS] = (uintptr)malloc(pedSlotBytes * MAX_PEDSFX);
+		if (!nSampleBankMemoryStartAddress[SFX_BANK_PED_COMMENTS]) {
+			Terminate();
+			return FALSE;
+		}
 
 #ifdef FIX_BUGS
 		// Find biggest player comment
 		uint32 nMaxPedSize = 0;
 		for(uint32 i = PLAYER_COMMENTS_START; i <= PLAYER_COMMENTS_END; i++) nMaxPedSize = Max(nMaxPedSize, m_aSamples[i].nSize);
 
-		gPlayerTalkData = malloc(nMaxPedSize);
-		ASSERT(gPlayerTalkData != 0);
+		gPlayerTalkData = nMaxPedSize ? malloc(nMaxPedSize) : nullptr;
+		if (nMaxPedSize && !gPlayerTalkData) {
+			Terminate();
+			return FALSE;
+		}
 
 		gPlayerTalkDataSize = nMaxPedSize;
 #endif
@@ -1027,7 +1085,12 @@ cSampleManager::Initialise(void)
 
 		_pMP3List = NULL;
 
-		_FindMP3s();
+#if defined(MODLOADER) && defined(AUDIO_OAL_USE_MPG123)
+		// Treat an enabled mod playlist as one station. Leave the user's
+		// regular MP3 directory completely untouched for the fallback.
+		if (!FindModMP3s())
+#endif
+			_FindMP3s();
 
 		if(nNumMP3s != 0) {
 			nStreamLength[STREAMED_SOUND_RADIO_MP3_PLAYER] = 0;
@@ -1123,6 +1186,15 @@ cSampleManager::Terminate(void)
 	CStream::Terminate();
 
 	for(int32 i = 0; i < MAX_STREAMS; i++) delete aStream[i];
+
+	if (fpSampleDataHandle) {
+#ifdef OPUS_SFX
+		op_free(fpSampleDataHandle);
+#else
+		fclose(fpSampleDataHandle);
+#endif
+		fpSampleDataHandle = NULL;
+	}
 
 	if(nSampleBankMemoryStartAddress[SFX_BANK_0] != 0) {
 		free((void *)nSampleBankMemoryStartAddress[SFX_BANK_0]);
@@ -1259,6 +1331,8 @@ cSampleManager::LoadMissionAudio(uint8 nSlot, uint32 nSample)
 {
 	ASSERT(nSlot == MISSION_AUDIO_PLAYER_COMMENT); // only MISSION_AUDIO_PLAYER_COMMENT is supported on PC
 	ASSERT(nSample < TOTAL_AUDIO_SAMPLES);
+	if (nSample >= TOTAL_AUDIO_SAMPLES || !gPlayerTalkData || m_aSamples[nSample].nSize > gPlayerTalkDataSize)
+		return FALSE;
 
 	if(fseek(fpSampleDataHandle, m_aSamples[nSample].nOffset, SEEK_SET) != 0) return FALSE;
 
@@ -1308,6 +1382,8 @@ bool8
 cSampleManager::LoadPedComment(uint32 nComment)
 {
 	ASSERT(nComment < TOTAL_AUDIO_SAMPLES);
+	if (nComment >= TOTAL_AUDIO_SAMPLES || m_aSamples[nComment].nSize > pedSlotBytes)
+		return FALSE;
 
 	if(CTimer::GetIsCodePaused()) return FALSE;
 
@@ -1328,7 +1404,7 @@ cSampleManager::LoadPedComment(uint32 nComment)
 	op_pcm_seek(fpSampleDataHandle, m_aSamples[nComment].nOffset / 2);
 	while(samplesSize > 0) {
 		int size =
-		    op_read(fpSampleDataHandle, (opus_int16 *)(nSampleBankMemoryStartAddress[SAMPLEBANK_PED] + PED_BLOCKSIZE * nCurrentPedSlot + samplesRead),
+		    op_read(fpSampleDataHandle, (opus_int16 *)(nSampleBankMemoryStartAddress[SFX_BANK_PED_COMMENTS] + pedSlotBytes * nCurrentPedSlot + samplesRead),
 		            samplesSize, NULL);
 		if(size <= 0) { return FALSE; }
 		samplesRead += size * 2;
@@ -1337,7 +1413,7 @@ cSampleManager::LoadPedComment(uint32 nComment)
 #else
 	if(fseek(fpSampleDataHandle, m_aSamples[nComment].nOffset, SEEK_SET) != 0) return FALSE;
 
-	if(fread((void *)(nSampleBankMemoryStartAddress[SFX_BANK_PED_COMMENTS] + PED_BLOCKSIZE * nCurrentPedSlot), 1, m_aSamples[nComment].nSize,
+	if(fread((void *)(nSampleBankMemoryStartAddress[SFX_BANK_PED_COMMENTS] + pedSlotBytes * nCurrentPedSlot), 1, m_aSamples[nComment].nSize,
 	         fpSampleDataHandle) != m_aSamples[nComment].nSize)
 		return FALSE;
 
@@ -1497,7 +1573,7 @@ cSampleManager::InitialiseChannel(uint32 nChannel, uint32 nSfx, uint8 nBank)
 			if(slot < 0) slot += ARRAY_SIZE(nPedSlotSfx);
 #endif
 			if(nSfx == nPedSlotSfx[slot]) {
-				addr = (nSampleBankMemoryStartAddress[SFX_BANK_PED_COMMENTS] + PED_BLOCKSIZE * slot);
+				addr = (nSampleBankMemoryStartAddress[SFX_BANK_PED_COMMENTS] + pedSlotBytes * slot);
 				break;
 			}
 		}
@@ -1731,7 +1807,7 @@ cSampleManager::StartStreamedFile(tTrack nFile, uint32 nPos, uint8 nStream)
 				} else {
 
 					if(e->pLinkPath != NULL)
-						aStream[nStream]->Open(e->pLinkPath, IsThisTrackAt16KHz(nFile) ? 16000 : 32000);
+						aStream[nStream]->Open(e->pLinkPath, IsThisTrackAt16KHz(nFile) ? 16000 : 32000, e->pathIsUtf8);
 					else {
 						strcpy(filename, _mp3DirectoryPath);
 						strcat(filename, e->aFilename);
@@ -1784,7 +1860,7 @@ cSampleManager::StartStreamedFile(tTrack nFile, uint32 nPos, uint8 nStream)
 					}
 				}
 				if(mp3->pLinkPath != NULL)
-					aStream[nStream]->Open(mp3->pLinkPath, IsThisTrackAt16KHz(nFile) ? 16000 : 32000);
+						aStream[nStream]->Open(mp3->pLinkPath, IsThisTrackAt16KHz(nFile) ? 16000 : 32000, mp3->pathIsUtf8);
 				else {
 					strcpy(filename, _mp3DirectoryPath);
 					strcat(filename, mp3->aFilename);
@@ -1932,32 +2008,48 @@ cSampleManager::Service(void)
 bool8
 cSampleManager::InitialiseSampleBanks(void)
 {
+#ifndef OPUS_SFX
+	if (BankStartOffset[SFX_BANK_PED_COMMENTS] < BankStartOffset[SFX_BANK_0]) return FALSE;
+	const auto firstPed = BankStartOffset[SFX_BANK_PED_COMMENTS] - BankStartOffset[SFX_BANK_0];
+	OALSfx::Layout layout;
+	auto tryPair = [&](const char* desc, const char* data, bool replacement) {
+		FILE* sdt = replacement ? OpenAudioFile(desc, true) : fcaseopen(desc, "rb");
+		FILE* raw = replacement ? OpenAudioFile(data, true) : fcaseopen(data, "rb");
+		const bool valid = OALSfx::ReadPcmBank(sdt, raw, m_aSamples, TOTAL_AUDIO_SAMPLES, firstPed, layout);
+		if (sdt) fclose(sdt);
+		if (valid) fpSampleDataHandle = raw;
+		else if (raw) fclose(raw);
+		return valid;
+	};
+	bool loaded = false;
+#ifdef MODLOADER
+	const char* sdt = nullptr;
+	const char* raw = nullptr;
+	if (ModLoader_GetSfxBank(sdt, raw)) {
+		loaded = tryPair(sdt, raw, true);
+		if (!loaded) fprintf(stderr, "[modloader] Invalid SFX bank; using original sound files.\n");
+	}
+#endif
+	if (!loaded && !tryPair(SampleBankDescFilename, SampleBankDataFilename, false)) return FALSE;
+
+	nSampleBankDiscStartOffset[SFX_BANK_0] = layout.baseOffset;
+	nSampleBankDiscStartOffset[SFX_BANK_PED_COMMENTS] = layout.pedOffset;
+	nSampleBankSize[SFX_BANK_0] = layout.pedOffset - layout.baseOffset;
+	nSampleBankSize[SFX_BANK_PED_COMMENTS] = layout.rawSize - layout.pedOffset;
+	pedSlotBytes = Max(size_t(PED_BLOCKSIZE), size_t(layout.maxPedSample));
+#else
 	int32 nBank = SFX_BANK_0;
 
 	fpSampleDescHandle = fcaseopen(SampleBankDescFilename, "rb");
 	if(fpSampleDescHandle == NULL) return FALSE;
-#ifndef OPUS_SFX
-	fpSampleDataHandle = fcaseopen(SampleBankDataFilename, "rb");
-	if(fpSampleDataHandle == NULL) {
-		fclose(fpSampleDescHandle);
-		fpSampleDescHandle = NULL;
 
-		return FALSE;
-	}
-
-	fseek(fpSampleDataHandle, 0, SEEK_END);
-	int32 _nSampleDataEndOffset = ftell(fpSampleDataHandle);
-	rewind(fpSampleDataHandle);
-#else
 	int e;
 	fpSampleDataHandle = op_open_file(SampleBankDataFilename, &e);
-#endif
-	fread(m_aSamples, sizeof(tSample), TOTAL_AUDIO_SAMPLES, fpSampleDescHandle);
-#ifdef OPUS_SFX
-	int32 _nSampleDataEndOffset = m_aSamples[TOTAL_AUDIO_SAMPLES - 1].nOffset + m_aSamples[TOTAL_AUDIO_SAMPLES - 1].nSize;
-#endif
+	const auto count = fread(m_aSamples, sizeof(tSample), TOTAL_AUDIO_SAMPLES, fpSampleDescHandle);
 	fclose(fpSampleDescHandle);
 	fpSampleDescHandle = NULL;
+	if (!fpSampleDataHandle || count != TOTAL_AUDIO_SAMPLES) return FALSE;
+	int32 _nSampleDataEndOffset = m_aSamples[TOTAL_AUDIO_SAMPLES - 1].nOffset + m_aSamples[TOTAL_AUDIO_SAMPLES - 1].nSize;
 
 	for(uint32 i = 0; i < TOTAL_AUDIO_SAMPLES; i++) {
 #ifdef FIX_BUGS
@@ -1971,6 +2063,7 @@ cSampleManager::InitialiseSampleBanks(void)
 
 	nSampleBankSize[SFX_BANK_0] = nSampleBankDiscStartOffset[SFX_BANK_PED_COMMENTS] - nSampleBankDiscStartOffset[SFX_BANK_0];
 	nSampleBankSize[SFX_BANK_PED_COMMENTS] = _nSampleDataEndOffset - nSampleBankDiscStartOffset[SFX_BANK_PED_COMMENTS];
+#endif
 
 	return TRUE;
 }

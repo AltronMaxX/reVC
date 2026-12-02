@@ -13606,6 +13606,9 @@ Ah, ça rendrait tellement service aux garçons!
 [RBM1_Z:ROCK1]
 Tu peux faire ça pour les garçons, pas vrai?
 
+[RBM1_7:ROCK1]
+~r~Tu n'as pas récupéré le Love Juice à temps!
+
 [RBM1_8:ROCK1]
 ~r~Mercedes est morte!
 
@@ -14648,13 +14651,13 @@ UKRAINIEN
 
 { new display menus }
 [FET_GFX]
-GRAPHICS SETUP
+RÉGLAGES GRAPHIQUES
 
 [FED_MIP]
 MIP MAPPING
 
 [FED_AAS]
-ANTI ALIASING
+ANTICRÉNELAGE
 
 [FED_FIL]
 TEXTURE FILTERING
@@ -14666,10 +14669,10 @@ BILINEAR
 TRILINEAR
 
 [FED_WND]
-WINDOWED
+FENÊTRÉ
 
 [FED_FLS]
-FULLSCREEN
+PLEIN ÉCRAN
 
 [FEM_SLA]
 Sauvegarde automatique indisponible
@@ -14699,38 +14702,38 @@ OPENGL
 DIRECT3D 12
 
 [FEM_CSB]
-CUTSCENE BORDERS
+BANDES DES CINÉMATIQUES
 
 [FEM_SCF]
-SCREEN FORMAT
+MODE D'AFFICHAGE
 
 [FEM_ISL]
-MAP MEMORY USAGE
+MÉMOIRE DE LA CARTE
 
 [FEM_LOW]
-LOW
+BASSE
 
 [FEM_MED]
-MEDIUM
+MOYENNE
 
 [FEM_HIG]
-HIGH
+ÉLEVÉE
 
 [FEM_2PR]
-PS2 ALPHA TEST
+TEST ALPHA PS2
 
 [FEC_FRC]
-FREE CAM
+CAMÉRA LIBRE
 
 { Linux joy detection }
 [FEC_JOD]
-DETECT JOYSTICK
+DÉTECTER LA MANETTE
 
 [FEC_JPR]
-Press any key on the joystick of your choice that you want to use on the game, and it will be selected.
+Appuyez sur un bouton de la manette que vous souhaitez utiliser.
 
 [FEC_JDE]
-Detected joystick
+Manette détectée
 
 { mission restart }
 [FET_RMS]
@@ -14740,22 +14743,22 @@ REJOUER MISSION
 REJOUER?
 
 [FED_VPL]
-VEHICLE PIPELINE
+RENDU DES VÉHICULES
 
 [FED_PRM]
-PED RIM LIGHT
+ÉCLAIRAGE DE CONTOUR
 
 [FED_RGL]
-ROAD GLOSS
+REFLETS SUR LA ROUTE
 
 [FED_CLF]
-COLOUR FILTER
+FILTRE DE COULEUR
 
 [FED_WLM]
-WORLD LIGHTMAPS
+ÉCLAIRAGE DU MONDE
 
 [FED_MBL]
-MOTION BLUR
+FLOU DE MOUVEMENT
 
 [FEM_SIM]
 SIMPLE
@@ -14782,7 +14785,7 @@ XBOX
 INVERT PAD VERTICALLY
 
 [FEM_NON]
-NONE
+AUCUN
 
 [FEC_DS2]
 DUALSHOCK 2
@@ -14803,19 +14806,19 @@ XBOX ONE CONTROLLER
 NINTENDO SWITCH CONTROLLER
 
 [FEC_TYP]
-GAMEPAD TYPE
+TYPE DE MANETTE
 
 [FET_AGS]
-GAMEPAD SETTINGS
+RÉGLAGES DE LA MANETTE
 
 [FEM_AUT] { aspect ratio related }
 AUTO
 
 [FEM_PED]
-PED DENSITY
+DENSITÉ DES PIÉTONS
 
 [FEM_CAR]
-CAR DENSITY
+DENSITÉ DU TRAFIC
 
 [FEA_HRT]
 HRTF
@@ -14876,6 +14879,66 @@ Visée automatique
 
 [FEC_WAL]
 Marcher
+
+[FEM_GBK]
+API GRAPHIQUE
+
+[FEM_GAU]
+AUTOMATIQUE
+
+[FEM_GVK]
+VULKAN
+
+[FEM_GGL]
+OPENGL
+
+[FEM_GDX]
+DIRECT3D 12
+
+[FEM_SLA]
+Aucune sauvegarde automatique
+
+[AUT_MSG]
+Partie sauvegardée !
+
+[SKIP]
+Appuyez sur ~h~~k~~VEHICLE_ENTER_EXIT~~w~ pour passer l'appel.
+
+[FML_CNT]
+Mods chargés :
+
+[FML_TTL]
+Mods
+
+[FML_MOD]
+Mod
+
+[FML_LDD]
+Chargé
+
+[FML_NXT]
+Au démarrage
+
+[FML_NON]
+Aucun mod disponible
+
+[FML_UPD]
+Mettez à jour Mod Loader pour voir la liste complète
+
+[FML_ERR]
+Impossible d'enregistrer le réglage du mod
+
+[FML_LCK]
+Ce mod ne peut pas être modifié ici
+
+[FML_RST]
+Redémarrez le jeu pour appliquer les changements
+
+[FML_APP]
+Les réglages s'appliquent au démarrage du jeu
+
+[FML_HLP]
+Entrée : activer/désactiver     Tab / Échap : retour
 
 [DUMMY]
 THIS LABEL NEEDS TO BE HERE !!!

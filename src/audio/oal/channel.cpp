@@ -13,14 +13,14 @@
 
 extern bool
 IsFXSupported();
-extern size_t gPlayerTalkDataSize;
 
 ALuint alSources[NUM_CHANNELS];
 ALuint alFilters[NUM_CHANNELS];
 ALuint alBuffers[NUM_CHANNELS];
 bool bChannelsCreated = false;
 
-uint8 *tempStereoBuffer = nil;
+static int16 *tempStereoBuffer = nil;
+static size_t tempStereoBytes = 0;
 
 void
 CChannel::InitChannels()
@@ -29,7 +29,6 @@ CChannel::InitChannels()
 	alGenBuffers(NUM_CHANNELS, alBuffers);
 	if(IsFXSupported()) alGenFilters(NUM_CHANNELS, alFilters);
 
-	tempStereoBuffer = new uint8[Max(PED_BLOCKSIZE, gPlayerTalkDataSize) * 2];
 	bChannelsCreated = true;
 }
 
@@ -45,7 +44,9 @@ CChannel::DestroyChannels()
 			alDeleteFilters(NUM_CHANNELS, alFilters);
 			memset(alFilters, 0, sizeof(alFilters));
 		}
-		delete[] tempStereoBuffer;
+		free(tempStereoBuffer);
+		tempStereoBuffer = nil;
+		tempStereoBytes = 0;
 		bChannelsCreated = false;
 	}
 }
@@ -126,22 +127,33 @@ void
 CChannel::Start()
 {
 	if(!HasSource()) return;
-	if(!Data) return;
+	if(!Data || !DataSize || DataSize % sizeof(int16) || DataSize > INT32_MAX ||
+	   !Frequency || Frequency > INT32_MAX) return;
 
 	if(bForce2D) {
+		if(DataSize > INT32_MAX / 2) return;
+		const size_t stereoBytes = DataSize * 2;
+		if(stereoBytes > tempStereoBytes) {
+			// A mod bank can contain samples larger than the stock ped slot.
+			auto* resized = static_cast<int16*>(realloc(tempStereoBuffer, stereoBytes));
+			if(!resized) return;
+			tempStereoBuffer = resized;
+			tempStereoBytes = stereoBytes;
+		}
 		// convert mono data to stereo
 		int LVol = Pan <= 63 ? 128 : (127 - Pan) / 64.0f * 128;
 		int RVol = Pan >= 63 ? 128 : Pan / 64.0f * 128;
 
 		int16 *monoData = (int16 *)Data;
-		int16 *stereoData = (int16 *)tempStereoBuffer;
+		int16 *stereoData = tempStereoBuffer;
 		for(size_t i = 0; i < DataSize / 2; i++) {
 			*(stereoData++) = (*monoData * LVol) >> 7;
 			*(stereoData++) = (*(monoData++) * RVol) >> 7;
 		}
-		alBufferData(alBuffers[id], AL_FORMAT_STEREO16, tempStereoBuffer, DataSize * 2, Frequency);
+		alBufferData(alBuffers[id], AL_FORMAT_STEREO16, tempStereoBuffer,
+		             static_cast<ALsizei>(stereoBytes), Frequency);
 	} else
-		alBufferData(alBuffers[id], AL_FORMAT_MONO16, Data, DataSize, Frequency);
+		alBufferData(alBuffers[id], AL_FORMAT_MONO16, Data, static_cast<ALsizei>(DataSize), Frequency);
 #ifdef FIX_BUGS
 	// Loop points come from sfx.SDT, an end of -1 means "until the end of the sample".
 	// Dividing -1 by 2 (DIGITALBITS/8) in SetChannelLoopPoints turned it into 0, which

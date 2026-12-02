@@ -14333,7 +14333,7 @@ $~1~
 Високе
 
 [FEM_2PR]
-PS2 ALPHA TEST
+АЛЬФА-ТЕСТ PS2
 
 [FEC_FRC]
 Вільна камера
@@ -14343,10 +14343,10 @@ PS2 ALPHA TEST
 Знайти джойстик
 
 [FEC_JPR]
-Нажмите любую кнопку на джойстике, который хотите использовать в игре и он будет выбран.
+Натисніть будь-яку кнопку на джойстику, який хочете використовувати.
 
 [FEC_JDE]
-Джойстик
+Виявлений джойстик
 
 { mission restart }
 [FET_RMS]
@@ -14374,13 +14374,13 @@ PS2 ALPHA TEST
 Розмиття в русі
 
 [FEM_SIM]
-SIMPLE
+ПРОСТИЙ
 
 [FEM_NRM]
-NORMAL
+ЗВИЧАЙНИЙ
 
 [FEM_MOB]
-MOBILE
+МОБІЛЬНИЙ
 
 [FED_MFX]
 MATFX
@@ -14398,7 +14398,7 @@ XBOX
 INVERT PAD VERTICALLY
 
 [FEM_NON]
-NONE
+НЕМАЄ
 
 [FEC_DS2]
 DUALSHOCK 2
@@ -14523,6 +14523,57 @@ DUALSENSE
 Йти
 
 { end of file }
+[FEM_GBK]
+ГРАФІЧНИЙ API
+
+[FEM_GAU]
+АВТОМАТИЧНО
+
+[FEM_GVK]
+VULKAN
+
+[FEM_GGL]
+OPENGL
+
+[FEM_GDX]
+DIRECT3D 12
+
+[FML_CNT]
+Завантажено модів:
+
+[FML_TTL]
+Моди
+
+[FML_MOD]
+Мод
+
+[FML_LDD]
+Завантажено
+
+[FML_NXT]
+Під час запуску
+
+[FML_NON]
+Немає доступних модів
+
+[FML_UPD]
+Оновіть Mod Loader для повного списку
+
+[FML_ERR]
+Не вдалося зберегти налаштування мода
+
+[FML_LCK]
+Цей мод не можна перемкнути тут
+
+[FML_RST]
+Перезапустіть гру, щоб застосувати зміни
+
+[FML_APP]
+Налаштування застосовуються під час запуску гри
+
+[FML_HLP]
+Enter: перемкнути     Tab / Esc: назад
+
 [DUMMY]
 THIS LABEL NEEDS TO BE HERE !!!
 AS THE LAST LABEL DOES NOT GET COMPILED!!
