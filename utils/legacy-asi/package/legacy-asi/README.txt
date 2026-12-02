@@ -1,12 +1,13 @@
 reVC legacy-asi directory
 =========================
 
-In a combined game archive this directory is under legacy-runtime/.
+In a combined game archive this directory is in the game root.
 Its presence does NOT enable original ASI support in a normal x64/WGPU build.
 The default enabled.ini is deliberately empty: no third-party code is enabled.
 
 Original Vice City ASIs are Windows PE32 x86 DLLs. They require the separate
-experimental x86 legacy-ABI build with reVC.exe, reVC-game.exe and reVC-core.dll.
+experimental x86 legacy-ABI build with reVC-legacy-asi.exe (reVC.exe in a
+standalone x86 build), reVC-game.exe and reVC-core.dll.
 Only the reviewed, limited game ABI is implemented; arbitrary ASIs are not
 automatically compatible. Resource mods belong in modloader/, not here.
 

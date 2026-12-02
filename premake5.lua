@@ -57,8 +57,18 @@ newoption {
 	description = "Build the experimental Windows x86 original-ASI compatibility target"
 }
 
+newoption {
+	trigger     = "with-bundled-legacy-asi",
+	description = "Use private x86 audio DLL names when packaging Legacy ASI with the main game"
+}
+
 local legacyAsi = _OPTIONS["with-legacy-asi"] ~= nil
-local legacySuffix = legacyAsi and "-legacy" or ""
+local bundledLegacyAsi = _OPTIONS["with-bundled-legacy-asi"] ~= nil
+local legacySuffix = bundledLegacyAsi and "-legacy-bundled" or (legacyAsi and "-legacy" or "")
+local legacyBuildDir = bundledLegacyAsi and "build/legacy-asi-bundled" or "build/legacy-asi"
+if bundledLegacyAsi and (not legacyAsi or (_ACTION and not _ACTION:match("^vs"))) then
+	error("--with-bundled-legacy-asi requires --with-legacy-asi and a Visual Studio generator")
+end
 if legacyAsi and os.target() ~= "windows" then
 	error("--with-legacy-asi requires Windows x86; for Linux use the separate x86 package via reVC-legacy-asi and Wine (docs/LegacyASI.md), not the native ELF/WGPU build")
 end
@@ -100,9 +110,9 @@ workspace (legacyAsi and "reVC-legacy-asi" or "reVC")
 	cppdialect "C++23"
 	configurations { "Debug", "Release" }
 	startproject "reVC"
-	location (legacyAsi and "build/legacy-asi" or "build")
+	location (legacyAsi and legacyBuildDir or "build")
 	if legacyAsi then
-		objdir "build/legacy-asi/obj/%{cfg.platform}/%{cfg.buildcfg}/%{prj.name}"
+		objdir (legacyBuildDir .. "/obj/%{cfg.platform}/%{cfg.buildcfg}/%{prj.name}")
 	end
 	symbols "Full"
 	staticruntime "off"
@@ -359,6 +369,9 @@ project "reVC"
 	filter {}
 	if legacyAsi then
 		defines { "REVC_LEGACY_ASI", "REVC_LEGACY_ASI_CORE_DLL" }
+		if bundledLegacyAsi then
+			defines { "REVC_LEGACY_ASI_BUNDLED" }
+		end
 		postbuildcommands {
 			'{COPYFILE} "' .. path.getabsolute("utils/legacy-asi/linux/reVC-legacy-asi") .. '" "%{cfg.buildtarget.directory}/reVC-legacy-asi"'
 		}
@@ -406,7 +419,7 @@ project "reVC"
 		if legacyAsi then
 			-- Do not regenerate the normal build's shared source file.
 			removefiles { "src/extras/GitSHA1.cpp" }
-			files { "build/legacy-asi/GitSHA1.cpp" }
+			files { legacyBuildDir .. "/GitSHA1.cpp" }
 		else
 			files { "src/extras/GitSHA1.cpp" } -- this won't be in repo in first build
 		end
@@ -491,7 +504,7 @@ project "reVC"
 		if(not _OPTIONS["no-git-hash"]) then
 			if legacyAsi then
 				prebuildcommands {
-					'"' .. path.getabsolute("printHash.bat") .. '" "' .. path.getabsolute("build/legacy-asi/GitSHA1.cpp") .. '"'
+					'"' .. path.getabsolute("printHash.bat") .. '" "' .. path.getabsolute(legacyBuildDir .. "/GitSHA1.cpp") .. '"'
 				}
 			else
 				prebuildcommands { '"%{prj.location}..\\printHash.bat" "%{prj.location}..\\src\\extras\\GitSHA1.cpp"' }
@@ -529,9 +542,16 @@ project "reVC"
 		includedirs { "vendor/mpg123/include" }
 
 	filter "platforms:win-x86*oal"
-		libdirs { "vendor/mpg123/lib/Win32" }
-		libdirs { "vendor/libsndfile/lib/Win32" }
-		libdirs { "vendor/openal-soft/libs/Win32" }
+		if bundledLegacyAsi then
+			-- The pragmas still use the standard .lib filenames; these import
+			-- libraries record distinct x86 DLL names so the packages can share
+			-- a directory with the native Windows build.
+			libdirs { legacyBuildDir .. "/bundled-audio/lib" }
+		else
+			libdirs { "vendor/mpg123/lib/Win32" }
+			libdirs { "vendor/libsndfile/lib/Win32" }
+			libdirs { "vendor/openal-soft/libs/Win32" }
+		end
 
 	filter "platforms:win-amd64*oal"
 		libdirs { "vendor/mpg123/lib/Win64" }
@@ -642,7 +662,7 @@ project "legacy-bootstrap"
 	language "C++"
 	cppdialect "C++20"
 	targetname "reVC-game"
-	targetdir ("bin/%{cfg.platform}-legacy/%{cfg.buildcfg}")
+	targetdir ("bin/%{cfg.platform}" .. legacySuffix .. "/%{cfg.buildcfg}")
 	staticruntime "on"
 	characterset "Unicode"
 	defines { "REVC_LEGACY_ASI" }
@@ -660,7 +680,7 @@ project "legacy-launcher"
 	language "C++"
 	cppdialect "C++20"
 	targetname "reVC"
-	targetdir ("bin/%{cfg.platform}-legacy/%{cfg.buildcfg}")
+	targetdir ("bin/%{cfg.platform}" .. legacySuffix .. "/%{cfg.buildcfg}")
 	staticruntime "on"
 	characterset "Unicode"
 	files { "utils/legacy-asi/launcher/launcher.cpp", "utils/legacy-asi/launcher/debug_tls.cpp",

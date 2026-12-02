@@ -312,10 +312,17 @@ void ResetLoader()
 void ModLoader_Init()
 {
     if (hModLoader) return;
-    const DWORD required = GetFullPathNameW(L"modloader.asi", 0, nullptr, nullptr);
+#if defined(REVC_LEGACY_ASI_BUNDLED) && !defined(_WIN64)
+    // The main game can have a 64-bit Mod Loader beside this 32-bit core.
+    // Never fall back to its filename, even if the x86 package is incomplete.
+    constexpr wchar_t loaderFile[] = L"modloader-x86.asi";
+#else
+    constexpr wchar_t loaderFile[] = L"modloader.asi";
+#endif
+    const DWORD required = GetFullPathNameW(loaderFile, 0, nullptr, nullptr);
     if (!required) return;
     std::wstring path(required, L'\0');
-    const DWORD written = GetFullPathNameW(L"modloader.asi", required, &path[0], nullptr);
+    const DWORD written = GetFullPathNameW(loaderFile, required, &path[0], nullptr);
     if (!written || written >= required) return;
     path.resize(written);
     const auto gameRoot = std::filesystem::path(path).parent_path();

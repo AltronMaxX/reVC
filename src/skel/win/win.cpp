@@ -335,6 +335,11 @@ void _psCreateFolder(LPCSTR path)
  */
 const char *_psGetUserFilesFolder()
 {
+#ifdef REVC_LEGACY_ASI_BUNDLED
+	static const char legacyUserFiles[] = "userfiles-legacy";
+	_psCreateFolder(legacyUserFiles);
+	return legacyUserFiles;
+#else
 #ifdef USE_MY_DOCUMENTS
 	HKEY hKey = NULL;
 
@@ -371,6 +376,7 @@ const char *_psGetUserFilesFolder()
 	strcpy(szUserFiles, "userfiles");
 	_psCreateFolder(szUserFiles);
 	return szUserFiles;
+#endif
 #endif
 }
 

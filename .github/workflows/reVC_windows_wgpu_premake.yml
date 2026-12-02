@@ -14,9 +14,23 @@ env:
 
 jobs:
   mod-runtimes:
-    uses: ./.github/workflows/reVC_mod_runtimes.yml
-    with:
-      include_x64: true
+    name: Bundled mod runtime | ${{ matrix.architecture }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [x86, x64]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: ${{ matrix.architecture == 'x86' && 'recursive' || 'false' }}
+          persist-credentials: false
+      - uses: ./.github/actions/build-mod-runtime
+        with:
+          architecture: ${{ matrix.architecture }}
 
   build:
     needs: mod-runtimes

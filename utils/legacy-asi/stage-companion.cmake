@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.14)
 
 # Assemble distribution assets, not an existing game installation. The PE32
-# runtime stays in its own directory so DLLs and plugins cannot mix with x64.
+# executable and audio DLLs use different names from their native counterparts.
 foreach(_var REVC_PACKAGE_DIRECTORY REVC_LEGACY_RUNTIME_DIRECTORY REVC_PACKAGE_PLATFORM)
     if(NOT DEFINED ${_var} OR "${${_var}}" STREQUAL "")
         message(FATAL_ERROR "Set ${_var} before staging the companion.")
@@ -9,7 +9,6 @@ foreach(_var REVC_PACKAGE_DIRECTORY REVC_LEGACY_RUNTIME_DIRECTORY REVC_PACKAGE_P
 endforeach()
 get_filename_component(_root "${REVC_PACKAGE_DIRECTORY}" ABSOLUTE)
 get_filename_component(_x86 "${REVC_LEGACY_RUNTIME_DIRECTORY}" ABSOLUTE)
-set(_companion "${_root}/legacy-runtime")
 if(REVC_PACKAGE_PLATFORM STREQUAL "windows")
     if(NOT DEFINED REVC_MODLOADER_X64_DIRECTORY OR REVC_MODLOADER_X64_DIRECTORY STREQUAL "")
         message(FATAL_ERROR "Set REVC_MODLOADER_X64_DIRECTORY for a Windows x64 package.")
@@ -44,17 +43,17 @@ function(check_modloader _dir)
     endforeach()
 endfunction()
 
-function(stage_modloader _from _to)
-    file(MAKE_DIRECTORY "${_to}/modloader")
-    configure_file("${_from}/modloader.asi" "${_to}/modloader.asi" COPYONLY)
-    file(COPY "${_from}/modloader/.data" DESTINATION "${_to}/modloader")
+function(stage_modloader _from _name _data)
+    configure_file("${_from}/modloader.asi" "${_root}/${_name}" COPYONLY)
+    file(COPY "${_from}/modloader/.data/" DESTINATION "${_root}/modloader/${_data}")
 endfunction()
 
 require_file("${_launcher}")
 require_file("${CMAKE_CURRENT_LIST_DIR}/../../docs/BundledMods.md")
 require_file("${CMAKE_CURRENT_LIST_DIR}/../../docs/LegacyASI.md")
 require_file("${CMAKE_CURRENT_LIST_DIR}/../../docs/ModCompatibility.md")
-set(_x86_files reVC.exe reVC-game.exe reVC-core.dll OpenAL32.dll libmpg123-0.dll libsndfile-1.dll)
+require_file("${_x86}/reVC.exe")
+set(_x86_files reVC-game.exe reVC-core.dll OpenAL32-x86.dll libmpg123-0-x86.dll libsndfile-1-x86.dll)
 foreach(_file IN LISTS _x86_files)
     require_file("${_x86}/${_file}")
 endforeach()
@@ -63,28 +62,39 @@ if(REVC_PACKAGE_PLATFORM STREQUAL "windows")
     check_modloader("${_x64}")
 endif()
 
-foreach(_dir "${_root}" "${_companion}" "${_companion}/modloader" "${_companion}/modloader/.data"
-             "${_companion}/legacy-asi" "${_root}/modloader" "${_root}/modloader/.data")
+foreach(_dir "${_root}" "${_root}/legacy-asi" "${_root}/modloader"
+             "${_root}/modloader/.data" "${_root}/modloader/.data/x86")
     if(IS_SYMLINK "${_dir}" OR (EXISTS "${_dir}" AND NOT IS_DIRECTORY "${_dir}"))
         message(FATAL_ERROR "Cannot stage through a non-directory or a symlink: ${_dir}")
     endif()
 endforeach()
 
+set(_outputs reVC-legacy-asi.exe modloader-x86.asi ${_x86_files})
+if(REVC_PACKAGE_PLATFORM STREQUAL "windows")
+    list(APPEND _outputs modloader.asi)
+endif()
+foreach(_name IN LISTS _outputs)
+    if(IS_SYMLINK "${_root}/${_name}" OR IS_DIRECTORY "${_root}/${_name}")
+        message(FATAL_ERROR "Cannot stage to a directory or a symlink: ${_root}/${_name}")
+    endif()
+endforeach()
+
 # Use our empty defaults rather than copying any manifest or enabled ASIs
 # from a runtime artifact. The existing stager preserves a manifest on reruns.
-file(MAKE_DIRECTORY "${_companion}")
+file(MAKE_DIRECTORY "${_root}")
+configure_file("${_x86}/reVC.exe" "${_root}/reVC-legacy-asi.exe" COPYONLY)
 foreach(_file IN LISTS _x86_files)
-    configure_file("${_x86}/${_file}" "${_companion}/${_file}" COPYONLY)
+    configure_file("${_x86}/${_file}" "${_root}/${_file}" COPYONLY)
 endforeach()
-stage_modloader("${_x86}" "${_companion}")
-set(REVC_PACKAGE_DIRECTORY "${_companion}")
+set(REVC_PACKAGE_DIRECTORY "${_root}")
 include("${CMAKE_CURRENT_LIST_DIR}/stage-package.cmake")
 
 if(REVC_PACKAGE_PLATFORM STREQUAL "windows")
-    stage_modloader("${_x64}" "${_root}")
+    stage_modloader("${_x64}" modloader.asi .data)
 endif()
+stage_modloader("${_x86}" modloader-x86.asi .data/x86)
 file(COPY "${_launcher}" DESTINATION "${_root}"
     FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 configure_file("${CMAKE_CURRENT_LIST_DIR}/../../docs/BundledMods.md" "${_root}/BundledMods.md" COPYONLY)
-configure_file("${CMAKE_CURRENT_LIST_DIR}/../../docs/LegacyASI.md" "${_companion}/LegacyASI.md" COPYONLY)
-configure_file("${CMAKE_CURRENT_LIST_DIR}/../../docs/ModCompatibility.md" "${_companion}/ModCompatibility.md" COPYONLY)
+configure_file("${CMAKE_CURRENT_LIST_DIR}/../../docs/LegacyASI.md" "${_root}/LegacyASI.md" COPYONLY)
+configure_file("${CMAKE_CURRENT_LIST_DIR}/../../docs/ModCompatibility.md" "${_root}/ModCompatibility.md" COPYONLY)

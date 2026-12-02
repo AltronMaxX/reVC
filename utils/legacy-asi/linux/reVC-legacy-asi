@@ -21,6 +21,8 @@ ARENA_BEGIN = 0x00400000
 ARENA_END = 0x00A20000
 PROTOCOL_MARKER = (0x53415652, 3, ARENA_BEGIN, ARENA_END, 52)
 MAX_IMAGE_BYTES = 512 * 1024 * 1024
+FLAT_EXECUTABLE = "reVC-legacy-asi.exe"
+STANDALONE_EXECUTABLE = "reVC.exe"
 BUNDLED_RUNTIME = "legacy-runtime"
 REQUIRED_ASSET_DIRS = ("anim", "Audio", "data", "models", "TEXT", "txd")
 OPTIONAL_ASSET_DIRS = ("movies", "neo", "skins", "MP3")
@@ -166,9 +168,9 @@ class PeImage:
             self.fail("is missing the matching legacy protocol marker or pre-init callback")
 
 
-def validate_runtime(directory):
+def validate_runtime(directory, executable=STANDALONE_EXECUTABLE):
     directory = Path(directory).resolve(strict=True)
-    for name, dll in (("reVC.exe", False), ("reVC-game.exe", False), ("reVC-core.dll", True)):
+    for name, dll in ((executable, False), ("reVC-game.exe", False), ("reVC-core.dll", True)):
         path = directory / name
         if not path.is_file() or path.resolve().parent != directory:
             raise LaunchError("Missing colocated {}. Extract the complete experimental x86 legacy/Wine package, not a native Linux or x64 build.".format(name))
@@ -184,14 +186,22 @@ def validate_runtime(directory):
 
 def runtime_layout(package):
     package = Path(package).resolve(strict=True)
+    flat = package / FLAT_EXECUTABLE
+    # Never fall back to another executable when the flat layout is present
+    # but invalid. The x64 reVC.exe may coexist in the same game directory.
+    if flat.exists() or flat.is_symlink():
+        if flat.is_symlink():
+            raise LaunchError("{} must be a regular packaged executable.".format(FLAT_EXECUTABLE))
+        return validate_runtime(package, FLAT_EXECUTABLE), FLAT_EXECUTABLE, None
+
     companion = package / BUNDLED_RUNTIME
     if companion.is_symlink():
         raise LaunchError("{} must be a real packaged runtime directory.".format(BUNDLED_RUNTIME))
     if companion.exists():
         if not companion.is_dir():
             raise LaunchError("{} is not a directory.".format(BUNDLED_RUNTIME))
-        return validate_runtime(companion), package
-    return validate_runtime(package), None
+        return validate_runtime(companion), STANDALONE_EXECUTABLE, package
+    return validate_runtime(package), STANDALONE_EXECUTABLE, None
 
 
 def matching_path(directory, name):
@@ -203,8 +213,26 @@ def matching_path(directory, name):
     return matches[0] if matches else None
 
 
+def validate_asset_files(assets):
+    for directory, basename in (("models", "gta3.img"), ("data", "gta_vc.dat")):
+        asset = matching_path(assets[directory], basename)
+        if asset is None or not asset.is_file():
+            raise LaunchError("Missing {}/{}. Extract this build into your Vice City directory.".format(directory, basename))
+
+
+def check_flat_assets(directory):
+    """Check stock assets in place; a flat package needs no links at all."""
+    assets = {}
+    for name in REQUIRED_ASSET_DIRS:
+        path = matching_path(directory, name)
+        if path is None or not path.is_dir():
+            raise LaunchError("Missing game directory {}. Extract this build into your Vice City directory.".format(name))
+        assets[name] = path
+    validate_asset_files(assets)
+
+
 def plan_asset_links(package, runtime):
-    """Preflight fixed game data only; never share either loader's mods."""
+    """Support the previous nested package without sharing either loader's mods."""
     assets = {}
     links = []
     for name in REQUIRED_ASSET_DIRS + OPTIONAL_ASSET_DIRS:
@@ -222,10 +250,7 @@ def plan_asset_links(package, runtime):
         elif name in REQUIRED_ASSET_DIRS:
             raise LaunchError("Missing game directory {}. Extract this build into your Vice City directory.".format(name))
 
-    for directory, basename in (("models", "gta3.img"), ("data", "gta_vc.dat")):
-        asset = matching_path(assets[directory], basename)
-        if asset is None or not asset.is_file():
-            raise LaunchError("Missing {}/{}. Extract this build into your Vice City directory.".format(directory, basename))
+    validate_asset_files(assets)
     return links
 
 
@@ -276,10 +301,10 @@ def main(argv=None, runtime_directory=None):
         parser.error("--check does not accept game arguments")
     try:
         if not sys.platform.startswith("linux"):
-            raise LaunchError("This launcher is for Linux; on Windows run the matching reVC.exe directly.")
+            raise LaunchError("This launcher is for Linux; on Windows use Launch-Legacy-ASI.cmd or the standalone x86 reVC.exe.")
         if platform.machine().lower() not in ("x86_64", "amd64", "i386", "i486", "i586", "i686", "x86"):
             raise LaunchError("This package currently requires an x86/x86_64 Linux host and Wine capable of running Windows x86 programs.")
-        directory, package = runtime_layout(runtime_directory or Path(__file__).resolve().parent)
+        directory, executable, package = runtime_layout(runtime_directory or Path(__file__).resolve().parent)
         environment = dict(os.environ)
         prefix, explicit = select_prefix(environment)
         wine = find_wine(environment)
@@ -288,7 +313,9 @@ def main(argv=None, runtime_directory=None):
             print("Wine: {}\nPrefix: {}".format(wine, prefix))
             print("No code executed. This does not certify Wine runtime behavior, ASI compatibility or safety.")
             return 0
-        if package is not None:
+        if executable == FLAT_EXECUTABLE:
+            check_flat_assets(directory)
+        elif package is not None:
             for link, target in plan_asset_links(package, directory):
                 # symlink_to fails if another path has appeared. Never
                 # replace a path to recover from a failed creation.
@@ -301,7 +328,7 @@ def main(argv=None, runtime_directory=None):
         # Preserve a user-selected WINEARCH; do not force win32, which is not
         # supported by new WoW64-only Wine builds. Wine validates its own prefix.
         print("Starting experimental x86 legacy runtime through Wine. Enabled ASIs execute with your user permissions; this is not a sandbox.", file=sys.stderr)
-        result = subprocess.run([wine, str(directory / "reVC.exe")] + game_arguments, cwd=str(directory), env=environment, check=False)
+        result = subprocess.run([wine, str(directory / executable)] + game_arguments, cwd=str(directory), env=environment, check=False)
         return result.returncode if result.returncode >= 0 else 128 - result.returncode
     except LaunchError as error:
         print("reVC legacy ASI: {}".format(error), file=sys.stderr)

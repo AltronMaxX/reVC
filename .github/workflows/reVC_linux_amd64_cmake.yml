@@ -9,7 +9,19 @@ on:
 
 jobs:
   mod-runtimes:
-    uses: ./.github/workflows/reVC_mod_runtimes.yml
+    name: Bundled Legacy ASI | Windows x86
+    runs-on: windows-2022
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./.github/actions/build-mod-runtime
+        with:
+          architecture: x86
 
   build:
     needs: mod-runtimes

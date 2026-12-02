@@ -102,12 +102,25 @@ class LauncherTests(unittest.TestCase):
         package.mkdir()
         self.runtime = self.runtime.rename(package / launcher.BUNDLED_RUNTIME)
         if assets:
-            for name in launcher.REQUIRED_ASSET_DIRS:
-                # Exercise a stock installation's mixed-case names.
-                (package / ("MODELS" if name == "models" else name)).mkdir()
-            (package / "MODELS" / "GTA3.IMG").write_bytes(b"fixture")
-            (package / "data" / "gta_vc.dat").write_text("fixture", encoding="utf-8")
+            self.make_assets(package)
         return package
+
+    def make_assets(self, package):
+        for name in launcher.REQUIRED_ASSET_DIRS:
+            # Exercise a stock installation's mixed-case names.
+            (package / ("MODELS" if name == "models" else name)).mkdir()
+        (package / "MODELS" / "GTA3.IMG").write_bytes(b"fixture")
+        (package / "data" / "gta_vc.dat").write_text("fixture", encoding="utf-8")
+
+    def make_flat_bundle(self, assets=True):
+        flat = self.runtime / launcher.FLAT_EXECUTABLE
+        (self.runtime / "reVC.exe").rename(flat)
+        native = image_bytes()
+        struct.pack_into("<H", native, 0x84, 0x8664)
+        (self.runtime / "reVC.exe").write_bytes(native)
+        if assets:
+            self.make_assets(self.runtime)
+        return flat
 
     def mutate_bootstrap(self, offset, format_string, *values):
         path = self.runtime / "reVC-game.exe"
@@ -139,6 +152,56 @@ class LauncherTests(unittest.TestCase):
         self.assertTrue(prefix.parent.is_dir())
         self.assertFalse(prefix.exists(), "Only Wine may initialize the prefix")
         self.assertNotIn("WINEARCH", call.kwargs["env"])
+
+    def test_flat_check_prefers_root_runtime_and_creates_nothing(self):
+        self.make_flat_bundle(assets=False)
+        # A previous installation can leave a stale nested directory behind.
+        (self.runtime / launcher.BUNDLED_RUNTIME).mkdir()
+        before = sorted(path.relative_to(self.runtime) for path in self.runtime.rglob("*"))
+        with mock.patch.object(Path, "symlink_to") as make_link:
+            result, run, _ = self.invoke(["--check"])
+        self.assertEqual(result, 0, self.stderr.getvalue())
+        run.assert_not_called()
+        make_link.assert_not_called()
+        self.assertEqual(before, sorted(path.relative_to(self.runtime) for path in self.runtime.rglob("*")))
+        self.assertFalse((self.base / "home").exists())
+
+    def test_flat_launch_uses_root_x86_executable_and_assets_in_place(self):
+        flat = self.make_flat_bundle()
+        mods = self.runtime / "modloader"
+        mods.mkdir()
+        (mods / "keep.ini").write_bytes(b"shared resource mods")
+        manifest = self.runtime / "legacy-asi" / "enabled.ini"
+        before = {path.relative_to(self.runtime): path.read_bytes()
+                  for path in self.runtime.rglob("*") if path.is_file()}
+
+        with mock.patch.object(Path, "symlink_to") as make_link:
+            result, run, _ = self.invoke(["--", "-windowed"], code=37)
+        self.assertEqual(result, 37, self.stderr.getvalue())
+        call = run.call_args
+        self.assertEqual(call.args[0], [str(Path(self.wine).resolve()), str(flat), "-windowed"])
+        self.assertEqual(call.kwargs["cwd"], str(self.runtime))
+        make_link.assert_not_called()
+        self.assertEqual(before, {path.relative_to(self.runtime): path.read_bytes()
+                                  for path in self.runtime.rglob("*") if path.is_file()})
+        self.assertEqual(manifest.read_bytes().splitlines(), [b"; Nothing enabled", b"[Modules]"])
+
+    def test_invalid_flat_launcher_never_falls_back_to_revc_exe(self):
+        flat = self.make_flat_bundle(assets=False)
+        flat.write_bytes(b"not PE32")
+        (self.runtime / "reVC.exe").write_bytes(image_bytes())
+        result, run, _ = self.invoke(["--check"])
+        self.assertEqual(result, 2)
+        self.assertIn(launcher.FLAT_EXECUTABLE, self.stderr.getvalue())
+        run.assert_not_called()
+
+    def test_flat_missing_game_assets_stop_before_launch_or_prefix_creation(self):
+        self.make_flat_bundle(assets=False)
+        result, run, _ = self.invoke()
+        self.assertEqual(result, 2)
+        self.assertIn("Missing game directory anim", self.stderr.getvalue())
+        run.assert_not_called()
+        self.assertFalse((self.base / "home").exists())
 
     def test_bundled_check_does_not_require_game_assets_or_create_links(self):
         package = self.make_bundle(assets=False)

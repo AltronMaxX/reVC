@@ -153,7 +153,7 @@ MSVC Win32 build directory, OAL и D3D9 либо GL3/GLFW. Неподдержа�
 ## Linux через Wine
 
 В объединённых архивах Windows WGPU и Linux amd64/WGPU этот комплект уже
-лежит в `legacy-runtime/`. Для запуска из корня игры используйте
+лежит в корне игры. Для запуска используйте
 `Launch-Legacy-ASI.cmd` (Windows) или `python3 ./reVC-legacy-asi` (Linux).
 Подробности — в `BundledMods.md` в корне архива. Правила допуска ASI и
 требование Wine для Linux остаются теми же.
@@ -161,8 +161,8 @@ MSVC Win32 build directory, OAL и D3D9 либо GL3/GLFW. Неподдержа�
 Отдельные архивы D3D9 x86 и Linux/Wine больше не публикуются: в основных
 архивах уже есть Windows x86 D3D9 runtime, его Mod Loader и пустой список
 разрешённых ASI. Проприетарных игровых данных и сторонних ASI в них нет.
-Распакуйте архив в каталог с полными данными Vice City. Не переносите DLL
-между `legacy-runtime/` и обычной сборкой.
+Распакуйте архив в каталог с полными данными Vice City. Файлы `*-x86.dll`
+и `modloader-x86.asi` нужны Legacy-режиму; не заменяйте ими зависимости x64.
 
 Нужны Linux на x86/x86_64, Python 3 и установленный Wine с поддержкой PE32
 (32-битные компоненты либо WoW64 — в зависимости от сборки Wine).
@@ -172,15 +172,15 @@ MSVC Win32 build directory, OAL и D3D9 либо GL3/GLFW. Неподдержа�
 # Только проверка комплекта, без запуска Wine/ASI и без создания prefix.
 python3 ./reVC-legacy-asi --check
 
-# Явный запуск игры и модов из legacy-runtime/legacy-asi/enabled.ini.
+# Явный запуск игры и модов из legacy-asi/enabled.ini.
 python3 ./reVC-legacy-asi
 
 # Необязательно: собственный абсолютный путь к Wine prefix.
 WINEPREFIX=/absolute/path/to/prefix python3 ./reVC-legacy-asi
 ```
 
-Запускатель выбирает `reVC.exe` внутри `legacy-runtime/` (или соседний
-`reVC.exe` в самостоятельной локальной сборке), проверяет PE32 x86 всех трёх
+Запускатель выбирает соседний `reVC-legacy-asi.exe` (или `reVC.exe` в
+самостоятельной локальной сборке), проверяет PE32 x86 всех трёх
 компонентов и канонический bootstrap. Wine запускается без shell/eval,
 с рабочим каталогом пакета и с сохранением аргументов игры и её exit status.
 Для своего Wine можно указать `REVC_WINE=/absolute/path/to/wine`; это один
@@ -244,7 +244,7 @@ exit status, в отличие от прежнего shell-шага с ранн�
 
 `legacy-asi/README.txt` и пустой `legacy-asi/enabled.ini` создаются рядом с
 результатом локальной сборки CMake/Premake и при установке CMake. В общем
-архиве они лежат в `legacy-runtime/legacy-asi/`. При повторной сборке имеющийся
+архиве они лежат в `legacy-asi/` в корне. При повторной сборке имеющийся
 список модов и пользовательские ресурсы **не перезаписываются**. Наличие
 папки в обычном x64/WGPU/native Linux-пакете — подсказка, не включение ABI.
 Моды загружаются только отдельной совместимой сборкой; автоматически ничего

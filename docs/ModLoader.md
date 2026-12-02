@@ -15,7 +15,8 @@
 ## Установка
 
 В архивах Windows WGPU и Linux amd64/WGPU из GitHub Actions загрузчик уже есть.
-Для режима Legacy ASI комплект x86 лежит в `legacy-runtime/`.
+Для режима Legacy ASI в корне есть `modloader-x86.asi`, его плагины
+лежат в `modloader/.data/x86/`. Папка ресурсных модов `modloader/` общая.
 Отдельные архивы Mod Loader больше не выпускаются.
 См. [инструкцию для общего архива](BundledMods.md).
 
