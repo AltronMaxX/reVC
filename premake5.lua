@@ -666,6 +666,9 @@ project "legacy-bootstrap"
 	staticruntime "on"
 	characterset "Unicode"
 	defines { "REVC_LEGACY_ASI" }
+	if bundledLegacyAsi then
+		defines { "REVC_LEGACY_ASI_BUNDLED" }
+	end
 	files { "utils/legacy-asi/launcher/bootstrap.cpp", "utils/legacy-asi/launcher/bootstrap_entry.cpp",
 		"src/extras/legacy_asi_identity.cpp", "src/extras/legacy_asi_arena_protocol.h" }
 	-- Fixed addresses are an explicit original-ABI requirement for this tiny
@@ -683,6 +686,9 @@ project "legacy-launcher"
 	targetdir ("bin/%{cfg.platform}" .. legacySuffix .. "/%{cfg.buildcfg}")
 	staticruntime "on"
 	characterset "Unicode"
+	if bundledLegacyAsi then
+		defines { "REVC_LEGACY_ASI_BUNDLED" }
+	end
 	files { "utils/legacy-asi/launcher/launcher.cpp", "utils/legacy-asi/launcher/debug_tls.cpp",
 		"utils/legacy-asi/launcher/debug_tls.h", "src/extras/legacy_asi_arena_protocol.h" }
 	links { "shell32", "user32" }

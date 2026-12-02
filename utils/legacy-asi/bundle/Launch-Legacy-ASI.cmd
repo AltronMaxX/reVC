@@ -1,13 +1,12 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 
-rem The bundled PE32 launcher has a distinct name from the ordinary x64 game.
-rem Run it from the game root; do not move, copy, or link game assets.
+rem reVC.exe starts the bundled PE32 payload only with the explicit switch.
 for %%I in ("%~dp0.") do set "root=%%~fI"
 
 if not "%~2"=="" goto usage
 if not "%~1"=="" if not "%~1"=="--check" goto usage
-for %%F in (reVC-legacy-asi.exe reVC-game.exe reVC-core.dll legacy-asi\enabled.ini) do (
+for %%F in (reVC.exe reVC-legacy-runner.bin reVC-legacy-bootstrap.bin reVC-core.dll legacy-asi\enabled.ini) do (
     if not exist "%root%\%%F" goto bad_runtime
     if exist "%root%\%%F\" goto bad_runtime
 )
@@ -30,7 +29,7 @@ if not exist "%root%\data\gta_vc.dat" goto missing_game
 if exist "%root%\data\gta_vc.dat\" goto missing_game
 
 pushd "%root%" || exit /b 1
-"%root%\reVC-legacy-asi.exe"
+"%root%\reVC.exe" --legacy-asi
 set "game_status=%errorlevel%"
 popd
 exit /b %game_status%

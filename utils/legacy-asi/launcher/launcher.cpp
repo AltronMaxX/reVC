@@ -1,4 +1,4 @@
-// Controlled launcher for one colocated reVC-game.exe. It verifies the native
+// Controlled launcher for one colocated game bootstrap. It verifies the native
 // canonical-image arena (or reserves a private arena for source-only probes) in
 // its own suspended child, never writes code or accepts another executable/PID.
 #ifndef NOMINMAX
@@ -25,7 +25,11 @@
 
 namespace {
 using namespace LegacyAsiLaunch;
+#ifdef REVC_LEGACY_ASI_BUNDLED
+constexpr wchar_t ChildName[] = L"reVC-legacy-bootstrap.bin";
+#else
 constexpr wchar_t ChildName[] = L"reVC-game.exe";
+#endif
 constexpr DWORD HandoffTimeoutMs = 30000;
 
 struct Handle {
@@ -439,10 +443,10 @@ int Run(int argc, wchar_t** argv)
     directory.resize(separator);
     const std::wstring childPath = directory + L"\\" + ChildName;
     Handle image(CreateFileW(childPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-    if (image.value == INVALID_HANDLE_VALUE) return Failure(L"Missing colocated reVC-game.exe.", GetLastError());
+    if (image.value == INVALID_HANDLE_VALUE) return Failure(L"Missing colocated Legacy ASI bootstrap.", GetLastError());
     DWORD callbackRva;
     bool canonicalImage;
-    if (!CompatibleChild(image.value, callbackRva, canonicalImage)) return Failure(L"reVC-game.exe is not our compatible x86 protocol/TLS build.", ERROR_BAD_EXE_FORMAT);
+    if (!CompatibleChild(image.value, callbackRva, canonicalImage)) return Failure(L"The Legacy ASI bootstrap is not our compatible x86 protocol/TLS build.", ERROR_BAD_EXE_FORMAT);
     const std::wstring canonicalChildPath = FinalPath(image.value);
     const std::size_t canonicalSeparator = canonicalChildPath.find_last_of(L"\\/");
     if (canonicalSeparator == std::wstring::npos) return Failure(L"Cannot resolve the child image directory.", ERROR_BAD_PATHNAME);

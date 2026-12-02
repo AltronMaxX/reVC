@@ -122,6 +122,15 @@ class LauncherTests(unittest.TestCase):
             self.make_assets(self.runtime)
         return flat
 
+    def make_named_flat_bundle(self, assets=True):
+        # Leave both old .exe names in place to model updating an installation.
+        old_runner = self.make_flat_bundle(assets)
+        runner = self.runtime / launcher.BUNDLED_RUNNER
+        runner.write_bytes(old_runner.read_bytes())
+        bootstrap = self.runtime / launcher.BUNDLED_BOOTSTRAP
+        bootstrap.write_bytes((self.runtime / launcher.STANDALONE_BOOTSTRAP).read_bytes())
+        return runner, bootstrap
+
     def mutate_bootstrap(self, offset, format_string, *values):
         path = self.runtime / "reVC-game.exe"
         data = bytearray(path.read_bytes())
@@ -202,6 +211,50 @@ class LauncherTests(unittest.TestCase):
         self.assertIn("Missing game directory anim", self.stderr.getvalue())
         run.assert_not_called()
         self.assertFalse((self.base / "home").exists())
+
+    def test_named_flat_check_is_read_only_without_assets(self):
+        self.make_named_flat_bundle(assets=False)
+        before = {path.relative_to(self.runtime): path.read_bytes()
+                  for path in self.runtime.rglob("*") if path.is_file()}
+        with mock.patch.object(Path, "symlink_to") as make_link:
+            result, run, _ = self.invoke(["--check"])
+        self.assertEqual(result, 0, self.stderr.getvalue())
+        run.assert_not_called()
+        make_link.assert_not_called()
+        self.assertFalse((self.base / "home").exists())
+        self.assertEqual(before, {path.relative_to(self.runtime): path.read_bytes()
+                                  for path in self.runtime.rglob("*") if path.is_file()})
+        self.assertIn("PE32/canonical bootstrap check passed", self.stdout.getvalue())
+
+    def test_named_flat_launch_uses_runner_bin_and_assets_in_place(self):
+        runner, _ = self.make_named_flat_bundle()
+        with mock.patch.object(Path, "symlink_to") as make_link:
+            result, run, _ = self.invoke(["--", "-windowed"], code=37)
+        self.assertEqual(result, 37, self.stderr.getvalue())
+        self.assertEqual(run.call_args.args[0], [str(Path(self.wine).resolve()), str(runner), "-windowed"])
+        self.assertEqual(run.call_args.kwargs["cwd"], str(self.runtime))
+        make_link.assert_not_called()
+
+    def test_partial_named_flat_package_does_not_fall_back_to_old_exes(self):
+        for path in self.make_named_flat_bundle(assets=False):
+            with self.subTest(payload=path.name):
+                original = path.read_bytes()
+                path.unlink()
+                try:
+                    result, run, _ = self.invoke(["--check"])
+                    self.assertEqual(result, 2)
+                    self.assertIn("Missing colocated " + path.name, self.stderr.getvalue())
+                    run.assert_not_called()
+                finally:
+                    path.write_bytes(original)
+
+    def test_named_flat_bootstrap_requires_canonical_pe_even_with_old_fallback(self):
+        _, bootstrap = self.make_named_flat_bundle(assets=False)
+        bootstrap.write_bytes(image_bytes())
+        result, run, _ = self.invoke(["--check"])
+        self.assertEqual(result, 2)
+        self.assertIn(bootstrap.name + " is not the fixed-base canonical legacy bootstrap", self.stderr.getvalue())
+        run.assert_not_called()
 
     def test_bundled_check_does_not_require_game_assets_or_create_links(self):
         package = self.make_bundle(assets=False)

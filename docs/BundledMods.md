@@ -11,13 +11,15 @@
   `modloader.asi` и его плагины x64 загружаются автоматически, на Linux
   ресурсный загрузчик встроен в игру. Если ZIP GitHub снял право запуска с
   Linux-файла, один раз выполните `chmod +x reVC`.
-- **Legacy ASI:** запустите `Launch-Legacy-ASI.cmd` на Windows или
-  `python3 ./reVC-legacy-asi` на Linux. На Linux нужны Python 3 и Wine
+- **Legacy ASI:** на Windows используйте `reVC.exe --legacy-asi`
+  (или `Launch-Legacy-ASI.cmd`, который передаёт этот параметр).
+  На Linux используйте `python3 ./reVC-legacy-asi`; нужны Python 3 и Wine
   с поддержкой 32-битных Windows-приложений. Это отдельная Windows x86
   сборка D3D9, а не загрузка старых ASI в WGPU/x64 или Linux ELF.
-  Её запускатель `reVC-legacy-asi.exe`, `reVC-game.exe` и `reVC-core.dll`
-  находятся в корне архива рядом с обычной игрой. Они используют те же
-  игровые данные напрямую, без копирования или создания ссылок.
+  Windows-архив содержит только один `.exe`: `reVC.exe`. Технические файлы
+  `reVC-legacy-runner.bin`, `reVC-legacy-bootstrap.bin` и `reVC-core.dll`
+  лежат рядом; запускать их напрямую не нужно. Они используют те же игровые
+  данные, без копирования или создания ссылок.
 
 Обе версии читают ресурсные моды из общего `modloader/` в корне игры:
 

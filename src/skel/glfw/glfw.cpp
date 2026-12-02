@@ -42,6 +42,9 @@ long _dwOperatingSystemVersion;
 #ifdef _WIN32
 #include "../win/framewait.h"
 #include "../win/windowssession.h"
+#if defined(_WIN64) && defined(RW_WGPU)
+#include "../win/legacylaunch.h"
+#endif
 #endif
 #include <stdio.h>
 
@@ -2247,6 +2250,11 @@ SetGameWorkingDirectory(void)
 int PASCAL
 WinMain(HINSTANCE instance, HINSTANCE prevInstance __RWUNUSED__, CMDSTR cmdLine, int cmdShow)
 {
+#if defined(_WIN64) && defined(RW_WGPU)
+	int legacyExitCode;
+	if(ReVCLegacyLaunch::TryLaunch(legacyExitCode))
+		return legacyExitCode;
+#endif
 #ifdef REVC_LEGACY_ASI
 	if (!LegacyAsi::ReserveAddressSpace()) return 1;
 #endif

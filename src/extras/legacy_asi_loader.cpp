@@ -470,7 +470,7 @@ bool Load(const wchar_t* absoluteGameDirectory)
                 module.nameUtf8.c_str());
         if (NeedsCanonicalIdentity(module) &&
             !(LegacyAsiLaunch::GetAdoptedCapabilities() & (LegacyAsiLaunch::CapabilityTlsPreInit | LegacyAsiLaunch::CapabilityCanonicalImage)))
-            return Fail("%s requires the compatible reVC.exe launcher; start it instead of reVC-game.exe. No ASI has executed.",
+            return Fail("%s requires the compatible Legacy ASI launcher; do not start the game bootstrap directly. No ASI has executed.",
                 module.nameUtf8.c_str());
     }
     if (InterlockedCompareExchange(&reentrantAttempt, 0, 0))

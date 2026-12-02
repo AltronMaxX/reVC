@@ -21,8 +21,11 @@ ARENA_BEGIN = 0x00400000
 ARENA_END = 0x00A20000
 PROTOCOL_MARKER = (0x53415652, 3, ARENA_BEGIN, ARENA_END, 52)
 MAX_IMAGE_BYTES = 512 * 1024 * 1024
+BUNDLED_RUNNER = "reVC-legacy-runner.bin"
+BUNDLED_BOOTSTRAP = "reVC-legacy-bootstrap.bin"
 FLAT_EXECUTABLE = "reVC-legacy-asi.exe"
 STANDALONE_EXECUTABLE = "reVC.exe"
+STANDALONE_BOOTSTRAP = "reVC-game.exe"
 BUNDLED_RUNTIME = "legacy-runtime"
 REQUIRED_ASSET_DIRS = ("anim", "Audio", "data", "models", "TEXT", "txd")
 OPTIONAL_ASSET_DIRS = ("movies", "neo", "skins", "MP3")
@@ -168,15 +171,17 @@ class PeImage:
             self.fail("is missing the matching legacy protocol marker or pre-init callback")
 
 
-def validate_runtime(directory, executable=STANDALONE_EXECUTABLE):
+def validate_runtime(directory, executable=STANDALONE_EXECUTABLE, bootstrap=STANDALONE_BOOTSTRAP):
     directory = Path(directory).resolve(strict=True)
-    for name, dll in ((executable, False), ("reVC-game.exe", False), ("reVC-core.dll", True)):
+    for name, dll in ((executable, False), (bootstrap, False), ("reVC-core.dll", True)):
         path = directory / name
+        if name in (BUNDLED_RUNNER, BUNDLED_BOOTSTRAP) and path.is_symlink():
+            raise LaunchError("{} must be a regular packaged executable.".format(name))
         if not path.is_file() or path.resolve().parent != directory:
             raise LaunchError("Missing colocated {}. Extract the complete experimental x86 legacy/Wine package, not a native Linux or x64 build.".format(name))
         with path.open("rb") as stream:
             image = PeImage(stream, name, dll)
-            if name == "reVC-game.exe":
+            if name == bootstrap:
                 image.check_bootstrap()
     manifest = directory / "legacy-asi" / "enabled.ini"
     if not manifest.is_file():
@@ -186,9 +191,15 @@ def validate_runtime(directory, executable=STANDALONE_EXECUTABLE):
 
 def runtime_layout(package):
     package = Path(package).resolve(strict=True)
+    # Either new payload marks this as a bundled install. Incomplete or
+    # invalid payloads must not select a leftover older runtime.
+    named_payloads = (package / BUNDLED_RUNNER, package / BUNDLED_BOOTSTRAP)
+    if any(path.exists() or path.is_symlink() for path in named_payloads):
+        return validate_runtime(package, BUNDLED_RUNNER, BUNDLED_BOOTSTRAP), BUNDLED_RUNNER, None
+
     flat = package / FLAT_EXECUTABLE
-    # Never fall back to another executable when the flat layout is present
-    # but invalid. The x64 reVC.exe may coexist in the same game directory.
+    # Support the old flat package without falling back to the native
+    # reVC.exe when the old launcher is present but invalid.
     if flat.exists() or flat.is_symlink():
         if flat.is_symlink():
             raise LaunchError("{} must be a regular packaged executable.".format(FLAT_EXECUTABLE))
@@ -301,7 +312,7 @@ def main(argv=None, runtime_directory=None):
         parser.error("--check does not accept game arguments")
     try:
         if not sys.platform.startswith("linux"):
-            raise LaunchError("This launcher is for Linux; on Windows use Launch-Legacy-ASI.cmd or the standalone x86 reVC.exe.")
+            raise LaunchError("This launcher is for Linux; on Windows use reVC.exe --legacy-asi or Launch-Legacy-ASI.cmd in the bundled build, or run the standalone x86 reVC.exe.")
         if platform.machine().lower() not in ("x86_64", "amd64", "i386", "i486", "i586", "i686", "x86"):
             raise LaunchError("This package currently requires an x86/x86_64 Linux host and Wine capable of running Windows x86 programs.")
         directory, executable, package = runtime_layout(runtime_directory or Path(__file__).resolve().parent)
@@ -313,7 +324,7 @@ def main(argv=None, runtime_directory=None):
             print("Wine: {}\nPrefix: {}".format(wine, prefix))
             print("No code executed. This does not certify Wine runtime behavior, ASI compatibility or safety.")
             return 0
-        if executable == FLAT_EXECUTABLE:
+        if executable in (BUNDLED_RUNNER, FLAT_EXECUTABLE):
             check_flat_assets(directory)
         elif package is not None:
             for link, target in plan_asset_links(package, directory):

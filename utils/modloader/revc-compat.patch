@@ -1,3 +1,16 @@
+diff --git a/deps/boost/boost/config/compiler/visualc.hpp b/deps/boost/boost/config/compiler/visualc.hpp
+index 93908ce..ec58951 100644
+--- a/deps/boost/boost/config/compiler/visualc.hpp
++++ b/deps/boost/boost/config/compiler/visualc.hpp
+@@ -291,7 +291,7 @@
+ #if (_MSC_VER > 1900)
+ #  if defined(BOOST_ASSERT_CONFIG)
+ #     error "Unknown compiler version - please run the configure tests and report the results"
+-#  else
++#  elif !defined(REVC_MODLOADER_KNOWN_V143) || _MSC_VER < 1930 || _MSC_VER > 1944
+ #     pragma message("Unknown compiler version - please run the configure tests and report the results")
+ #  endif
+ #endif
 diff --git a/include/modloader/modloader_reVC.h b/include/modloader/modloader_reVC.h
 index 18f0dd5..3cbe538 100644
 --- a/include/modloader/modloader_reVC.h

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.14)
 
 # Assemble distribution assets, not an existing game installation. The PE32
-# executable and audio DLLs use different names from their native counterparts.
+# helpers are internal payloads; the main game is the only public executable.
 foreach(_var REVC_PACKAGE_DIRECTORY REVC_LEGACY_RUNTIME_DIRECTORY REVC_PACKAGE_PLATFORM)
     if(NOT DEFINED ${_var} OR "${${_var}}" STREQUAL "")
         message(FATAL_ERROR "Set ${_var} before staging the companion.")
@@ -53,7 +53,8 @@ require_file("${CMAKE_CURRENT_LIST_DIR}/../../docs/BundledMods.md")
 require_file("${CMAKE_CURRENT_LIST_DIR}/../../docs/LegacyASI.md")
 require_file("${CMAKE_CURRENT_LIST_DIR}/../../docs/ModCompatibility.md")
 require_file("${_x86}/reVC.exe")
-set(_x86_files reVC-game.exe reVC-core.dll OpenAL32-x86.dll libmpg123-0-x86.dll libsndfile-1-x86.dll)
+require_file("${_x86}/reVC-game.exe")
+set(_x86_files reVC-core.dll OpenAL32-x86.dll libmpg123-0-x86.dll libsndfile-1-x86.dll)
 foreach(_file IN LISTS _x86_files)
     require_file("${_x86}/${_file}")
 endforeach()
@@ -69,7 +70,7 @@ foreach(_dir "${_root}" "${_root}/legacy-asi" "${_root}/modloader"
     endif()
 endforeach()
 
-set(_outputs reVC-legacy-asi.exe modloader-x86.asi ${_x86_files})
+set(_outputs reVC-legacy-runner.bin reVC-legacy-bootstrap.bin modloader-x86.asi ${_x86_files})
 if(REVC_PACKAGE_PLATFORM STREQUAL "windows")
     list(APPEND _outputs modloader.asi)
 endif()
@@ -82,7 +83,8 @@ endforeach()
 # Use our empty defaults rather than copying any manifest or enabled ASIs
 # from a runtime artifact. The existing stager preserves a manifest on reruns.
 file(MAKE_DIRECTORY "${_root}")
-configure_file("${_x86}/reVC.exe" "${_root}/reVC-legacy-asi.exe" COPYONLY)
+configure_file("${_x86}/reVC.exe" "${_root}/reVC-legacy-runner.bin" COPYONLY)
+configure_file("${_x86}/reVC-game.exe" "${_root}/reVC-legacy-bootstrap.bin" COPYONLY)
 foreach(_file IN LISTS _x86_files)
     configure_file("${_x86}/${_file}" "${_root}/${_file}" COPYONLY)
 endforeach()

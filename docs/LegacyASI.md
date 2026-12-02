@@ -40,7 +40,7 @@ Loader остаётся независимой системой.
 
 ## Совместимый запускатель
 
-Пакет содержит три соседних файла:
+Самостоятельная x86-сборка содержит три соседних файла:
 
 | Файл | Назначение |
 | --- | --- |
@@ -48,8 +48,11 @@ Loader остаётся независимой системой.
 | `reVC-game.exe` | Маленький bootstrap с фиксированной базой и собственной секцией `.compat` |
 | `reVC-core.dll` | Игровой код, загружаемый обычным Windows DLL loader |
 
-Запускайте `reVC.exe`, не bootstrap напрямую. Запускатель создаёт только
-соседний проверенный `reVC-game.exe`. Этот маленький экспериментальный EXE
+В общем архиве `reVC.exe` — основная игра. Явный параметр `--legacy-asi`
+передаёт запуск служебному `reVC-legacy-runner.bin`, который запускает только
+проверенный `reVC-legacy-bootstrap.bin`. В самостоятельной x86-сборке этим
+файлам соответствуют `reVC.exe` и `reVC-game.exe`. Напрямую bootstrap не
+запускайте. Этот маленький 32-битный образ
 собирается с `/BASE:0x400000 /FIXED /DYNAMICBASE:NO`: его образ занимает
 канонические адреса силами Windows loader ещё до запуска первого потока.
 Нужные оригинальные адреса находятся внутри его выделенной zero-filled
@@ -154,7 +157,8 @@ MSVC Win32 build directory, OAL и D3D9 либо GL3/GLFW. Неподдержа�
 
 В объединённых архивах Windows WGPU и Linux amd64/WGPU этот комплект уже
 лежит в корне игры. Для запуска используйте
-`Launch-Legacy-ASI.cmd` (Windows) или `python3 ./reVC-legacy-asi` (Linux).
+`reVC.exe --legacy-asi` или `Launch-Legacy-ASI.cmd` (Windows),
+`python3 ./reVC-legacy-asi` (Linux).
 Подробности — в `BundledMods.md` в корне архива. Правила допуска ASI и
 требование Wine для Linux остаются теми же.
 
@@ -179,8 +183,8 @@ python3 ./reVC-legacy-asi
 WINEPREFIX=/absolute/path/to/prefix python3 ./reVC-legacy-asi
 ```
 
-Запускатель выбирает соседний `reVC-legacy-asi.exe` (или `reVC.exe` в
-самостоятельной локальной сборке), проверяет PE32 x86 всех трёх
+Запускатель выбирает соседний `reVC-legacy-runner.bin` (или прежний
+запускатель в совместимых старых пакетах), проверяет PE32 x86 всех трёх
 компонентов и канонический bootstrap. Wine запускается без shell/eval,
 с рабочим каталогом пакета и с сохранением аргументов игры и её exit status.
 Для своего Wine можно указать `REVC_WINE=/absolute/path/to/wine`; это один

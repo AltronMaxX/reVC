@@ -15,6 +15,11 @@ workspace "modloader-revc"
     includedirs { "include", "deps/cereal/include", "deps/injector/include", "deps/boost", "deps/tinympl", "deps/utf8-cpp/source", "src/shared" }
     targetdir "bin-revc/%{cfg.platform}/%{cfg.buildcfg}"
     objdir "obj-revc/%{cfg.platform}/%{cfg.buildcfg}/%{prj.name}"
+    -- Opt in only to suppress Boost 1.59's advisory for the known v143
+    -- compiler range. Feature detection and strict Boost checks are unchanged.
+    filter "action:vs2022"
+        defines { "REVC_MODLOADER_KNOWN_V143" }
+    filter {}
     filter "platforms:x64"
         architecture "x86_64"
     filter "platforms:x86"

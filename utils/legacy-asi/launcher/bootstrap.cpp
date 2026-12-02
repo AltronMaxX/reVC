@@ -90,7 +90,11 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, char*, int show)
     if (LegacyBootstrapArena() != reinterpret_cast<void*>(LegacyAsiLaunch::ArenaBegin) ||
         !(LegacyAsiLaunch::GetAdoptedCapabilities() &
             (LegacyAsiLaunch::CapabilityTlsPreInit | LegacyAsiLaunch::CapabilityCanonicalImage)))
+#ifdef REVC_LEGACY_ASI_BUNDLED
+        return Failure(L"Use reVC.exe --legacy-asi on Windows or reVC-legacy-asi under Wine.", ERROR_INVALID_DATA);
+#else
         return Failure(L"Start this build using its reVC.exe launcher.", ERROR_INVALID_DATA);
+#endif
     wchar_t executable[32768];
     const DWORD length = GetModuleFileNameW(nullptr, executable, _countof(executable));
     if (!length || length >= _countof(executable)) return Failure(L"Cannot locate the bootstrap.", GetLastError());
