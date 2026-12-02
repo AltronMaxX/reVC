@@ -94,6 +94,7 @@ jobs:
         run: |
           mkdir -p gamefiles/modloader/.data
           cp docs/ModLoader.md gamefiles/modloader/.data/reVC-ModLoader.md
+          cp docs/en/ModLoader.md gamefiles/modloader/.data/reVC-ModLoader.en.md
           cp utils/modloader/linux-modloader.ini.example gamefiles/modloader/.data/modloader.ini.example
 
       - name: Include updated GXT translations

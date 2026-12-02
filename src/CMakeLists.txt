@@ -35,6 +35,14 @@ add_custom_command(TARGET ${EXECUTABLE} POST_BUILD
         -P "${PROJECT_SOURCE_DIR}/utils/legacy-asi/stage-package.cmake"
     VERBATIM)
 
+if(${PROJECT}_WITH_MODLOADER)
+    add_custom_command(TARGET ${EXECUTABLE} POST_BUILD
+        COMMAND "${CMAKE_COMMAND}"
+            "-DREVC_PACKAGE_DIRECTORY=$<TARGET_FILE_DIR:${EXECUTABLE}>"
+            -P "${PROJECT_SOURCE_DIR}/utils/modloader/stage-readme.cmake"
+        VERBATIM)
+endif()
+
 if(${PROJECT}_WITH_LEGACY_ASI)
     # The source glob includes extras/legacy_asi*.cpp; the opt-in macro is
     # private to the game core and must not change the renderer's ABI.
@@ -236,6 +244,12 @@ if(${PROJECT}_INSTALL)
         set(REVC_PACKAGE_DIRECTORY \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\")
         include(\"${PROJECT_SOURCE_DIR}/utils/legacy-asi/stage-package.cmake\")
     ")
+    if(${PROJECT}_WITH_MODLOADER)
+        install(CODE "
+            set(REVC_PACKAGE_DIRECTORY \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\")
+            include(\"${PROJECT_SOURCE_DIR}/utils/modloader/stage-readme.cmake\")
+        ")
+    endif()
 endif()
 
 reVC_platform_target(${EXECUTABLE} INSTALL)

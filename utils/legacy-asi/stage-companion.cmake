@@ -87,6 +87,7 @@ foreach(_file IN LISTS _x86_files)
 endforeach()
 set(REVC_PACKAGE_DIRECTORY "${_root}")
 include("${CMAKE_CURRENT_LIST_DIR}/stage-package.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/../modloader/stage-readme.cmake")
 
 if(REVC_PACKAGE_PLATFORM STREQUAL "windows")
     stage_modloader("${_x64}" modloader.asi .data)

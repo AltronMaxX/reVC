@@ -211,6 +211,8 @@ try {
         }
         Copy-Item -LiteralPath $compatPatch -Destination $data -Force
         Copy-Item -LiteralPath (Join-Path $repositoryRoot 'docs/ModLoader.md') -Destination (Join-Path $data 'reVC-ModLoader.md') -Force
+        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'docs/en/ModLoader.md') -Destination (Join-Path $data 'reVC-ModLoader.en.md') -Force
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'package/README.txt') -Destination (Join-Path $package 'modloader/README.txt') -Force
         $hashes = [ordered]@{}
         foreach ($name in $binaryNames) { $hashes[$name] = (Get-FileHash -LiteralPath (Join-Path $compiled $name) -Algorithm SHA256).Hash.ToLowerInvariant() }
         [ordered]@{
@@ -234,7 +236,19 @@ try {
             $running = @(Get-Process -Name reVC -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $gameExe })
             if ($running.Count) { throw 'Close this reVC instance before installing Mod Loader.' }
             foreach ($item in Get-ChildItem -LiteralPath $package -Force) {
-                Copy-Item -LiteralPath $item.FullName -Destination $gameDirectory -Recurse -Force
+                if ($item.Name -ne 'modloader') {
+                    Copy-Item -LiteralPath $item.FullName -Destination $gameDirectory -Recurse -Force
+                    continue
+                }
+                $installedMods = Join-Path $gameDirectory 'modloader'
+                New-Item -ItemType Directory -Path $installedMods -Force | Out-Null
+                foreach ($entry in Get-ChildItem -LiteralPath $item.FullName -Force) {
+                    if ($entry.Name -eq 'README.txt' -and
+                        (Get-Item -LiteralPath (Join-Path $installedMods 'README.txt') -Force -ErrorAction SilentlyContinue)) {
+                        continue
+                    }
+                    Copy-Item -LiteralPath $entry.FullName -Destination $installedMods -Recurse -Force
+                }
             }
             Write-Output "Installed in: $gameDirectory (existing mods and active .ini files preserved)"
         }

@@ -52,7 +52,7 @@ Some of them can be toggled at runtime, some cannot.
 * Fixed the game running on Linux with Wayland
 * Fixed vigilante mission text for VCPD Cheetah
 * Discord Rich Presence
-* Native Windows Mod Loader support (x86/x64); see [installation and compatibility](docs/ModLoader.md).
+* Resource Mod Loader on Windows and Linux; see [installation and compatibility](docs/en/ModLoader.md).
 * Fixed a lot of smaller and bigger bugs
 * User files (saves and settings) stored in GTA root directory
 * Settings stored in reVC.ini file instead of gta_vc.set
@@ -87,11 +87,18 @@ The following things would be nice to have/do:
 
 ## Modding
 
-Windows builds can load resource mods from separate folders using our compatible Mod Loader package. See [Mod Loader setup](docs/ModLoader.md) for installation, building the loader, and limitations. Original-game ASI/CLEO code mods remain incompatible.
+To install a resource mod, extract the archive and place its folder inside
+`modloader/` next to the game. Keep each mod in its own folder.
+
+- [Quick start for bundled builds](docs/en/BundledMods.md)
+- [Mod Loader: installation, supported formats, and build instructions](docs/en/ModLoader.md)
+- [Experimental Legacy ASI: setup and limitations](docs/en/LegacyASI.md)
+- [Results for tested mods](docs/en/ModCompatibility.md)
 
 Asset modifications (models, texture, handling, script, ...) should work the same way as with the original game for the most part.
 
-Mods that make changes to the code (dll/asi, CLEO, limit adjusters) will *not* work.
+Code mods do not work in the normal build. The separate Legacy ASI mode
+supports a limited set of reviewed 32-bit ASIs; it does not support CLEO.
 Some things these mods do are already implemented in reVC (much of SkyGFX, GInput, SilentPatch, Widescreen fix),
 others can easily be achieved (increasing limits, see `config.h`),
 others will simply have to be rewritten and integrated into the code directly.
