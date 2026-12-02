@@ -159,7 +159,7 @@ MSVC Win32 build directory, OAL и D3D9 либо GL3/GLFW. Неподдержа�
 лежит в корне игры. Для запуска используйте
 `reVC.exe --legacy-asi` или `Launch-Legacy-ASI.cmd` (Windows),
 `python3 ./reVC-legacy-asi` (Linux).
-Подробности — в `BundledMods.md` в корне архива. Правила допуска ASI и
+Подробности — в [BundledMods.md](BundledMods.md) в репозитории. Правила допуска ASI и
 требование Wine для Linux остаются теми же.
 
 Отдельные архивы D3D9 x86 и Linux/Wine больше не публикуются: в основных

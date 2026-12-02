@@ -94,7 +94,6 @@ runs:
         }
         cmake "-DREVC_PACKAGE_DIRECTORY=$package" -P utils/legacy-asi/stage-package.cmake
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        Copy-Item -LiteralPath docs/LegacyASI.md,docs/ModCompatibility.md -Destination $package
 
         # Only the project-built Mod Loader is shipped, not original ASI mods.
         $manifest = Join-Path $package 'legacy-asi/enabled.ini'
