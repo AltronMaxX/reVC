@@ -156,7 +156,9 @@ if(${PROJECT}_INSTALL)
     # The gamefiles submodule still contains the original GXT versions.
     # Avoid copying them over the project-owned localization when installing.
     install(DIRECTORY gamefiles/ DESTINATION "."
+        PATTERN "fonts_r.txd" EXCLUDE
         REGEX "/TEXT/(american|french|german|italian|spanish|russian|ukrainian)\\.gxt$" EXCLUDE)
+    install(FILES res/models/fonts_r.txd DESTINATION "models")
     install(FILES
         res/TEXT/american.gxt res/TEXT/french.gxt res/TEXT/german.gxt
         res/TEXT/italian.gxt res/TEXT/spanish.gxt res/TEXT/russian.gxt res/TEXT/ukrainian.gxt
