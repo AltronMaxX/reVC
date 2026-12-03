@@ -210,7 +210,7 @@ try {
             Copy-Item -LiteralPath (Join-Path $SourceDirectory "doc/$name") -Destination $data -Force
         }
         Copy-Item -LiteralPath $compatPatch -Destination $data -Force
-        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'docs/ModLoader.md') -Destination (Join-Path $data 'reVC-ModLoader.md') -Force
+        Copy-Item -LiteralPath (Join-Path $repositoryRoot 'docs/ru/ModLoader.md') -Destination (Join-Path $data 'reVC-ModLoader.md') -Force
         Copy-Item -LiteralPath (Join-Path $repositoryRoot 'docs/en/ModLoader.md') -Destination (Join-Path $data 'reVC-ModLoader.en.md') -Force
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'package/README.txt') -Destination (Join-Path $package 'modloader/README.txt') -Force
         $hashes = [ordered]@{}
