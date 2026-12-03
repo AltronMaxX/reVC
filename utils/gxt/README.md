@@ -18,3 +18,9 @@ the separate `fonts_r.txd` and `fonts_ukr.txd` for Russian and Ukrainian.
 Run `node utils/gxt/test-localization.cjs` to verify the generated assets.
 Pass the compiled directory and, optionally, a baseline dictionary directory
 as positional arguments to verify another output and compare existing entries.
+
+The packages overlay `models/fonts_r.txd` with a sharper Russian font atlas.
+To regenerate it from the bundled stock atlas, run
+`node utils/gxt/build-russian-font.cjs`. Add `--check` to verify the generated
+asset without writing files. Glyph positions, text encodings and metrics do not
+change; no other language's fonts are replaced.
