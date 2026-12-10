@@ -5,6 +5,21 @@
     unnecessary edits like rephasing because you think it suits better for your taste.
 }
 
+[DSC_DRV]
+Conduit à
+
+[DSC_FLY]
+Vole au-dessus de
+
+[DSC_MSN]
+En mission
+
+[DSC_SAL]
+Navigue au large de
+
+[DSC_WLK]
+Se promène à
+
 [RAMPAGE]
 RODEO!
 

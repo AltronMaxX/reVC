@@ -1,4 +1,19 @@
-﻿[IN_VEH]
+﻿[DSC_DRV]
+Driving in
+
+[DSC_FLY]
+Flying in
+
+[DSC_MSN]
+On mission
+
+[DSC_SAL]
+Sailing in
+
+[DSC_WLK]
+Walking in
+
+[IN_VEH]
 ~g~Hey! Get back in the vehicle!
 
 [HEY]

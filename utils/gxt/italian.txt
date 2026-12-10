@@ -5,6 +5,21 @@
     unnecessary edits like rephasing because you think it suits better for your taste.
 }
 
+[DSC_DRV]
+In auto a
+
+[DSC_FLY]
+In volo su
+
+[DSC_MSN]
+In missione
+
+[DSC_SAL]
+In barca a
+
+[DSC_WLK]
+A piedi a
+
 [IN_VEH]
 ~g~Ehi! Torna nel veicolo!
 

@@ -6,6 +6,9 @@ char *UnicodeToAsciiForSaveLoad(wchar *src);
 char *UnicodeToAsciiForMemoryCard(wchar *src);
 void TextCopy(wchar *dst, const wchar *src);
 
+// Returned by TheText.Get for keys that are not in the loaded text.
+extern wchar WideErrorString[25];
+
 struct CKeyEntry
 {
 #if defined(FIX_BUGS) || defined(FIX_BUGS_64)
