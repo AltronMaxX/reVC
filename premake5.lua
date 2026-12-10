@@ -160,6 +160,7 @@ workspace (legacyAsi and "reVC-legacy-asi" or "reVC")
 		platforms {
 			"bsd-x86-librw_gl3_glfw-oal",
 			"bsd-amd64-librw_gl3_glfw-oal",
+			"bsd-amd64-librw_wgpu-oal",
 			"bsd-arm-librw_gl3_glfw-oal",
 			"bsd-arm64-librw_gl3_glfw-oal"
 		}
@@ -238,8 +239,16 @@ workspace (legacyAsi and "reVC-legacy-asi" or "reVC")
 	filter "platforms:*librw_wgpu*"
 		defines { "RW_WGPU" }
 		defines { "LIBRW_GLFW" }
+
+	filter "platforms:win*librw_wgpu*"
 		includedirs { path.join(Librw, "external/wgpu-native/windows-x64/include") }
 		includedirs { path.join(_OPTIONS["glfwdir64"], "include") }
+
+	-- wgpu-native and GLFW from ports
+	filter "platforms:bsd*librw_wgpu*"
+		defines { "LIBRW_WGPU_SYSTEM" }
+		includedirs { "/usr/local/include" }
+		libdirs { "/usr/local/lib" }
 
 	filter  {}
 
@@ -637,6 +646,9 @@ project "reVC"
 		links { "GL", "glfw" }
 		includedirs { "/usr/local/include" }
 		libdirs { "/usr/local/lib" }
+
+	filter "platforms:bsd*librw_wgpu*"
+		links { "wgpu_native", "glfw" }
 
 	filter "platforms:macosx-arm64-*gl3_glfw*"
 		links { "glfw" }
