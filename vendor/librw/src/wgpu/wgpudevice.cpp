@@ -21,7 +21,7 @@
 
 #if defined(_WIN32)
 #define GLFW_EXPOSE_NATIVE_WIN32
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__FreeBSD__)
 #define GLFW_EXPOSE_NATIVE_X11
 #define GLFW_EXPOSE_NATIVE_WAYLAND
 #endif
@@ -1965,7 +1965,7 @@ struct VSOut {
             wgpuGlobals.winHeight = openparams->height;
             wgpuGlobals.winTitle = openparams->windowtitle;
             wgpuGlobals.pWindow = (void**)openparams->window;
-#if defined(__linux__)
+#if defined(__linux__) || defined(__FreeBSD__)
             const char* waylandDisplay = getenv("WAYLAND_DISPLAY");
 #if defined(GLFW_EXPOSE_NATIVE_WAYLAND)
             if (waylandDisplay && waylandDisplay[0] != '\0')
@@ -2000,7 +2000,7 @@ struct VSOut {
             winDesc.hinstance = GetModuleHandle(nullptr);
             winDesc.hwnd = glfwGetWin32Window(win);
             surfDesc.nextInChain = &winDesc.chain;
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__FreeBSD__)
 #if defined(GLFW_EXPOSE_NATIVE_WAYLAND)
             const char* waylandDisplay = getenv("WAYLAND_DISPLAY");
             if (waylandDisplay && waylandDisplay[0] != '\0')
@@ -2074,7 +2074,7 @@ struct VSOut {
             // убивает Auto-режим на машинах без Vulkan полностью; на X11 работало
             // только потому, что Mesa выбирает X11-платформу по DISPLAY.
             // Другие бэкенды displayHandle игнорируют.
-#if defined(__linux__)
+#if defined(__linux__) || defined(__FreeBSD__)
 #if defined(GLFW_EXPOSE_NATIVE_WAYLAND)
             const char* wlDisp = getenv("WAYLAND_DISPLAY");
             if (wlDisp && wlDisp[0])
