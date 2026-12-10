@@ -154,6 +154,15 @@ else()
     find_package(librw REQUIRED)
 endif()
 
+# librw finds GLFW through find_package() when the vendored copy is not built,
+# but an imported target created in librw/'s directory is not visible to src/.
+# Resolve it here too so both link the same library instead of src/ falling
+# back to a bare -lglfw, which fails when /usr/local/lib is not on the linker's
+# default search path (FreeBSD).
+if(NOT TARGET glfw AND (LIBRW_GL3_GFXLIB STREQUAL "GLFW" OR LIBRW_PLATFORM STREQUAL "WGPU"))
+    find_package(glfw3 REQUIRED)
+endif()
+
 # ── Main project ──────────────────────────────────────────────────────────────
 add_subdirectory(src)
 
