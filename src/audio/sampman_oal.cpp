@@ -930,8 +930,13 @@ cSampleManager::Initialise(void)
 		// Build attribute list dynamically so we can optionally include
 		// ALC_HRTF_SOFT if the runtime OpenAL supports it.
 		int attr_i = 0;
+#ifdef FIX_BUGS
+		deviceAttributes[attr_i++] = ALC_FREQUENCY;
+		deviceAttributes[attr_i++] = 48000;
+#else
 		deviceAttributes[attr_i++] = ALC_FREQUENCY;
 		deviceAttributes[attr_i++] = MAX_FREQ;
+#endif
 		deviceAttributes[attr_i++] = ALC_MONO_SOURCES;
 		deviceAttributes[attr_i++] = MAX_DIGITAL_MIXER_CHANNELS - MAX2DCHANNELS;
 		deviceAttributes[attr_i++] = ALC_STEREO_SOURCES;

@@ -721,7 +721,12 @@ if (DrawCrossHairPC && TheCamera.Cams[TheCamera.ActiveCam].Using3rdPersonMouseCa
 				}
 
 				if (nMediaLevelCounter != 0) {
+#ifdef FIX_HIGH_FPS_BUGS
+					// 100 frames at 30 fps: count logical frames, not render frames
+					nMediaLevelCounter = Max(0, nMediaLevelCounter - (int32)CTimer::GetLogicalFramesPassed());
+#else
 					nMediaLevelCounter--;
+#endif
 					UnicodeMakeUpperCase(gUString, CStats::FindChaseString(fCurAttentionLevel));
 					CFont::PrintString(SCREEN_SCALE_FROM_RIGHT(110.0f), SCREEN_SCALE_Y(138.0f), gUString);
 				}
@@ -979,7 +984,13 @@ if (DrawCrossHairPC && TheCamera.Cams[TheCamera.ActiveCam].Using3rdPersonMouseCa
 				TimerOnLastFrame = true;
 
 				if (TimerFlashTimer != 0) {
+#ifdef FIX_HIGH_FPS_BUGS
+					// flash for 50 frames at 30 fps: count logical frames, not render frames
+					TimerFlashTimer += CTimer::GetLogicalFramesPassed();
+					if (TimerFlashTimer > 50)
+#else
 					if (++TimerFlashTimer > 50)
+#endif
 						TimerFlashTimer = 0;
 				}
 
@@ -1017,7 +1028,12 @@ if (DrawCrossHairPC && TheCamera.Cams[TheCamera.ActiveCam].Using3rdPersonMouseCa
 					CounterOnLastFrame[i] = true;
 
 					if (CounterFlashTimer[i] != 0) {
+#ifdef FIX_HIGH_FPS_BUGS
+						CounterFlashTimer[i] += CTimer::GetLogicalFramesPassed();
+						if (CounterFlashTimer[i] > 50)
+#else
 						if (++CounterFlashTimer[i] > 50)
+#endif
 							CounterFlashTimer[i] = 0;
 					}
 
