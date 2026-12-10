@@ -36,7 +36,7 @@ option(${PROJECT}_WITH_OPUS "Build ${EXECUTABLE} with opus support" OFF)
 option(${PROJECT}_WITH_LIBSNDFILE "Build ${EXECUTABLE} with libsndfile (instead of internal decoder)" OFF)
 
 set_property(CACHE ${PROJECT}_AUDIO PROPERTY STRINGS ${${PROJECT}_AUDIOS})
-option(${PROJECT}_WITH_MODLOADER "Enable optional Mod Loader resource support (Windows/Linux)" ON)
+option(${PROJECT}_WITH_MODLOADER "Enable optional Mod Loader resource support (Windows/Linux/FreeBSD)" ON)
 option(${PROJECT}_WITH_LEGACY_ASI "Build experimental original-ASI compatibility (Windows MSVC x86 only)" OFF)
 message(STATUS "${PROJECT}_AUDIO = ${${PROJECT}_AUDIO} (choices=${${PROJECT}_AUDIOS})")
 set("${PROJECT}_AUDIO_${${PROJECT}_AUDIO}" ON)

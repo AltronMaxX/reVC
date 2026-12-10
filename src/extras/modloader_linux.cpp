@@ -1,7 +1,7 @@
-// Native Linux resource-folder backend. No PE loading, injection or Windows ABI.
+// Native Linux/FreeBSD resource-folder backend. No PE loading, injection or Windows ABI.
 #include "modloader.h"
 
-#if defined(MODLOADER) && defined(__linux__)
+#if defined(MODLOADER) && (defined(__linux__) || defined(__FreeBSD__))
 #include "common.h"
 #include "mod_menu.h"
 #include "modloader_folder.h"
