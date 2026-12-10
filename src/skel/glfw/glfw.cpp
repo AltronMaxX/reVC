@@ -17,11 +17,14 @@ DWORD _dwOperatingSystemVersion;
 #else
 long _dwOperatingSystemVersion;
 #ifndef __SWITCH__
-#ifndef __APPLE__
-#include <sys/sysinfo.h>
-#else
+#if defined(__APPLE__)
 #include <mach/mach_host.h>
 #include <sys/sysctl.h>
+#elif defined(__FreeBSD__)
+#include <sys/types.h>
+#include <sys/sysctl.h>
+#else
+#include <sys/sysinfo.h>
 #endif
 #endif
 #include <errno.h>
@@ -763,6 +766,21 @@ psInitialize(void)
 #elif defined(__SWITCH__)
 	svcGetInfo(&_dwMemAvailPhys, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
 	debug("Physical memory size %llu\n", _dwMemAvailPhys);
+#elif defined(__FreeBSD__)
+	u_long physMem = 0;
+	u_int freePages = 0, inactivePages = 0;
+	size_t len = sizeof(physMem);
+	sysctlbyname("hw.physmem", &physMem, &len, NULL, 0);
+	len = sizeof(freePages);
+	sysctlbyname("vm.stats.vm.v_free_count", &freePages, &len, NULL, 0);
+	len = sizeof(inactivePages);
+	sysctlbyname("vm.stats.vm.v_inactive_count", &inactivePages, &len, NULL, 0);
+	// free pages alone are usually very low, inactive ones can be reclaimed
+	uint64 availMem = (uint64)(freePages + inactivePages) * getpagesize();
+	_dwMemAvailPhys = availMem > SIZE_MAX ? SIZE_MAX : availMem;
+	debug("Physical memory size %lu\n", physMem);
+	debug("Available physical memory %zu\n", _dwMemAvailPhys);
+	_dwOperatingSystemVersion = OS_WINXP; // To fool other classes
 #else
 #ifndef __APPLE__
 	struct sysinfo systemInfo;
@@ -2226,6 +2244,11 @@ SetGameWorkingDirectory(void)
 #ifdef __APPLE__
 	uint32_t size = sizeof(exeDir);
 	if(_NSGetExecutablePath(exeDir, &size) != 0) return;
+#elif defined(__FreeBSD__)
+	// procfs is not mounted by default
+	int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1 };
+	size_t size = sizeof(exeDir);
+	if(sysctl(mib, 4, exeDir, &size, NULL, 0) != 0) return;
 #else
 	ssize_t n = readlink("/proc/self/exe", exeDir, sizeof(exeDir) - 1);
 	if(n <= 0) return;
