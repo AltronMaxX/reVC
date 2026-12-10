@@ -247,7 +247,7 @@ workspace (legacyAsi and "reVC-legacy-asi" or "reVC")
 	-- wgpu-native and GLFW from ports
 	filter "platforms:bsd*librw_wgpu*"
 		defines { "LIBRW_WGPU_SYSTEM" }
-		includedirs { "/usr/local/include" }
+		externalincludedirs { "/usr/local/include" }
 		libdirs { "/usr/local/lib" }
 
 	filter  {}
@@ -288,7 +288,7 @@ project "librw"
 		buildoptions { "/Zc:sizedDealloc-" }
 
 	filter "platforms:bsd*"
-		includedirs { "/usr/local/include" }
+		externalincludedirs { "/usr/local/include" }
 		libdirs { "/usr/local/lib" }
 
 	-- Support MacPorts and Homebrew
@@ -644,7 +644,7 @@ project "reVC"
 
 	filter "platforms:bsd*gl3_glfw*"
 		links { "GL", "glfw" }
-		includedirs { "/usr/local/include" }
+		externalincludedirs { "/usr/local/include" }
 		libdirs { "/usr/local/lib" }
 
 	filter "platforms:bsd*librw_wgpu*"
