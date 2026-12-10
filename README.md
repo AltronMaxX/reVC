@@ -8,7 +8,7 @@ English | [Русский](https://github.com/AltronMaxX/reVC/blob/miami/README-
 
 In this repository you'll find the fully reversed source code for GTA VC.
 
-It has been tested and works on Windows and Linux (amd64).\
+It has been tested and works on Windows, Linux and FreeBSD (amd64).\
 Rendering is handled either by original RenderWare (D3D8)
 or the reimplementation [librw](https://github.com/aap/librw) (D3D9, OpenGL 2.1 or above, OpenGL ES 2.0 or above).\
 Audio is done with MSS (using dlls from original GTA) or OpenAL.

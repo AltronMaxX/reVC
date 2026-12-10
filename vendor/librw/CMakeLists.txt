@@ -87,58 +87,87 @@ endif()
 if(LIBRW_PLATFORM_WGPU)
     message(STATUS "[wgpu] Configuring WebGPU backend...")
 
-    if(WIN32)
-        set(WGPU_OS_SUBDIR "windows-x64")
-    elseif(UNIX)
-        set(WGPU_OS_SUBDIR "linux-x64")
+    # wgpu-native publishes no BSD binaries, use the one from ports/packages
+    if(CMAKE_SYSTEM_NAME MATCHES "BSD|DragonFly")
+        set(LIBRW_WGPU_SYSTEM_DEFAULT ON)
     else()
-        message(FATAL_ERROR "[wgpu] Unsupported OS for wgpu-native.")
+        set(LIBRW_WGPU_SYSTEM_DEFAULT OFF)
     endif()
+    option(LIBRW_WGPU_SYSTEM "Use the system wgpu-native" ${LIBRW_WGPU_SYSTEM_DEFAULT})
 
-    set(WGPU_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/wgpu-native/${WGPU_OS_SUBDIR}"
-            CACHE PATH "Path to wgpu-native")
+    if(LIBRW_WGPU_SYSTEM)
+        find_path(WGPU_SYSTEM_INCLUDE_DIR
+                NAMES wgpu-native/wgpu.h)
+        find_library(WGPU_SYSTEM_LIBRARY
+                NAMES wgpu_native)
 
-    find_path(WGPU_INCLUDE_DIR
-            NAMES webgpu/wgpu.h
-            PATHS "${WGPU_DIR}/include"
-            NO_DEFAULT_PATH)
-    find_library(WGPU_LIBRARY
-            NAMES wgpu_native
-            PATHS "${WGPU_DIR}/lib"
-            NO_DEFAULT_PATH)
+        if(NOT WGPU_SYSTEM_INCLUDE_DIR OR NOT WGPU_SYSTEM_LIBRARY)
+            message(FATAL_ERROR "[wgpu] system wgpu-native not found (pkg install wgpu-native)")
+        endif()
+        message(STATUS "[wgpu] Headers : ${WGPU_SYSTEM_INCLUDE_DIR}/wgpu-native")
+        message(STATUS "[wgpu] Library : ${WGPU_SYSTEM_LIBRARY}")
 
-    if(NOT WGPU_INCLUDE_DIR OR NOT WGPU_LIBRARY)
-        message(FATAL_ERROR "[wgpu] wgpu-native not found in ${WGPU_DIR}")
-    endif()
-    message(STATUS "[wgpu] Headers : ${WGPU_INCLUDE_DIR}")
-    message(STATUS "[wgpu] Library : ${WGPU_LIBRARY}")
-
-    # Импортируемая цель
-    # Стало:
-    if(WIN32)
-        # На Windows статика недоступна (только .dll + .lib импорт), оставляем SHARED
         add_library(wgpu_native SHARED IMPORTED GLOBAL)
         set_target_properties(wgpu_native PROPERTIES
-                INTERFACE_INCLUDE_DIRECTORIES "${WGPU_INCLUDE_DIR}"
-                # wgpu_native.dll.lib — импорт-либа для DLL (61К). НЕ статическая
-                # wgpu_native.lib (53М): та потянула бы весь Rust-рантайм и его
-                # системные зависимости (ws2_32/bcrypt/ntdll/d3d12/…) в линковку.
-                IMPORTED_IMPLIB   "${WGPU_DIR}/lib/wgpu_native.dll.lib"
-                IMPORTED_LOCATION "${WGPU_DIR}/lib/wgpu_native.dll"
+                INTERFACE_INCLUDE_DIRECTORIES "${WGPU_SYSTEM_INCLUDE_DIR}"
+                INTERFACE_COMPILE_DEFINITIONS LIBRW_WGPU_SYSTEM
+                IMPORTED_LOCATION "${WGPU_SYSTEM_LIBRARY}"
+                IMPORTED_NO_SONAME TRUE
         )
     else()
-        # Linux/Mac: берём .a — wgpu вшивается в librw, .so не нужна
-        find_library(WGPU_STATIC_LIBRARY
-                NAMES libwgpu_native.a
+        if(WIN32)
+            set(WGPU_OS_SUBDIR "windows-x64")
+        elseif(UNIX)
+            set(WGPU_OS_SUBDIR "linux-x64")
+        else()
+            message(FATAL_ERROR "[wgpu] Unsupported OS for wgpu-native.")
+        endif()
+
+        set(WGPU_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/wgpu-native/${WGPU_OS_SUBDIR}"
+                CACHE PATH "Path to wgpu-native")
+
+        find_path(WGPU_INCLUDE_DIR
+                NAMES webgpu/wgpu.h
+                PATHS "${WGPU_DIR}/include"
+                NO_DEFAULT_PATH)
+        find_library(WGPU_LIBRARY
+                NAMES wgpu_native
                 PATHS "${WGPU_DIR}/lib"
                 NO_DEFAULT_PATH)
-        add_library(wgpu_native STATIC IMPORTED GLOBAL)
-        set_target_properties(wgpu_native PROPERTIES
-                INTERFACE_INCLUDE_DIRECTORIES "${WGPU_INCLUDE_DIR}"
-                IMPORTED_LOCATION "${WGPU_STATIC_LIBRARY}"
-                # Rust runtime deps
-                INTERFACE_LINK_LIBRARIES "pthread;dl;m;gcc_s"
-        )
+
+        if(NOT WGPU_INCLUDE_DIR OR NOT WGPU_LIBRARY)
+            message(FATAL_ERROR "[wgpu] wgpu-native not found in ${WGPU_DIR}")
+        endif()
+        message(STATUS "[wgpu] Headers : ${WGPU_INCLUDE_DIR}")
+        message(STATUS "[wgpu] Library : ${WGPU_LIBRARY}")
+
+        # Импортируемая цель
+        # Стало:
+        if(WIN32)
+            # На Windows статика недоступна (только .dll + .lib импорт), оставляем SHARED
+            add_library(wgpu_native SHARED IMPORTED GLOBAL)
+            set_target_properties(wgpu_native PROPERTIES
+                    INTERFACE_INCLUDE_DIRECTORIES "${WGPU_INCLUDE_DIR}"
+                    # wgpu_native.dll.lib — импорт-либа для DLL (61К). НЕ статическая
+                    # wgpu_native.lib (53М): та потянула бы весь Rust-рантайм и его
+                    # системные зависимости (ws2_32/bcrypt/ntdll/d3d12/…) в линковку.
+                    IMPORTED_IMPLIB   "${WGPU_DIR}/lib/wgpu_native.dll.lib"
+                    IMPORTED_LOCATION "${WGPU_DIR}/lib/wgpu_native.dll"
+            )
+        else()
+            # Linux/Mac: берём .a — wgpu вшивается в librw, .so не нужна
+            find_library(WGPU_STATIC_LIBRARY
+                    NAMES libwgpu_native.a
+                    PATHS "${WGPU_DIR}/lib"
+                    NO_DEFAULT_PATH)
+            add_library(wgpu_native STATIC IMPORTED GLOBAL)
+            set_target_properties(wgpu_native PROPERTIES
+                    INTERFACE_INCLUDE_DIRECTORIES "${WGPU_INCLUDE_DIR}"
+                    IMPORTED_LOCATION "${WGPU_STATIC_LIBRARY}"
+                    # Rust runtime deps
+                    INTERFACE_LINK_LIBRARIES "pthread;dl;m;gcc_s"
+            )
+        endif()
     endif()
 
     # GLFW нужен и для WGPU

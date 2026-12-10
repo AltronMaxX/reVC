@@ -3,7 +3,7 @@
 
 #if defined(_WIN32)
 #define GLFW_EXPOSE_NATIVE_WIN32
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__FreeBSD__)
 #define GLFW_EXPOSE_NATIVE_X11
 #define GLFW_EXPOSE_NATIVE_WAYLAND
 #endif
@@ -12,8 +12,14 @@
 #include <GLFW/glfw3native.h>
 #endif
 #ifdef RW_WGPU
+#ifdef LIBRW_WGPU_SYSTEM
+// FreeBSD ports layout
+#include <wgpu-native/webgpu.h>
+#include <wgpu-native/wgpu.h>
+#else
 #include <webgpu/webgpu.h>
 #include <webgpu/wgpu.h>   // wgpu-native extras: WGPUInstanceExtras, backend flags
+#endif
 #endif
 
 inline WGPUStringView wgpuStr(const char* s)

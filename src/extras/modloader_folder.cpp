@@ -1,8 +1,8 @@
 #include "modloader_folder.h"
 
-// The game uses this backend on Linux. Windows also builds the same code for
+// The game uses this backend on Linux and FreeBSD. Windows also builds the same code for
 // portable data-only tests. Don't require desktop filesystem APIs elsewhere.
-#if defined(__linux__) || defined(_WIN32)
+#if defined(__linux__) || defined(__FreeBSD__) || defined(_WIN32)
 #include "mod_menu_storage.h"
 
 #include <algorithm>

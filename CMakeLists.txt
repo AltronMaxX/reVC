@@ -19,6 +19,12 @@ if(NINTENDO_SWITCH)
     include(NXFunctions)
 endif()
 
+# Ports install under /usr/local, which the base compiler doesn't search
+if(CMAKE_SYSTEM_NAME MATCHES "BSD|DragonFly")
+    include_directories(SYSTEM /usr/local/include)
+    list(APPEND CMAKE_REQUIRED_INCLUDES /usr/local/include)
+endif()
+
 if(NOT COMMAND reVC_platform_target)
     function(reVC_platform_target)
     endfunction()
@@ -36,7 +42,7 @@ option(${PROJECT}_WITH_OPUS "Build ${EXECUTABLE} with opus support" OFF)
 option(${PROJECT}_WITH_LIBSNDFILE "Build ${EXECUTABLE} with libsndfile (instead of internal decoder)" OFF)
 
 set_property(CACHE ${PROJECT}_AUDIO PROPERTY STRINGS ${${PROJECT}_AUDIOS})
-option(${PROJECT}_WITH_MODLOADER "Enable optional Mod Loader resource support (Windows/Linux)" ON)
+option(${PROJECT}_WITH_MODLOADER "Enable optional Mod Loader resource support (Windows/Linux/FreeBSD)" ON)
 option(${PROJECT}_WITH_LEGACY_ASI "Build experimental original-ASI compatibility (Windows MSVC x86 only)" OFF)
 message(STATUS "${PROJECT}_AUDIO = ${${PROJECT}_AUDIO} (choices=${${PROJECT}_AUDIOS})")
 set("${PROJECT}_AUDIO_${${PROJECT}_AUDIO}" ON)
@@ -148,6 +154,15 @@ else()
     find_package(librw REQUIRED)
 endif()
 
+# librw finds GLFW through find_package() when the vendored copy is not built,
+# but an imported target created in librw/'s directory is not visible to src/.
+# Resolve it here too so both link the same library instead of src/ falling
+# back to a bare -lglfw, which fails when /usr/local/lib is not on the linker's
+# default search path (FreeBSD).
+if(NOT TARGET glfw AND (LIBRW_GL3_GFXLIB STREQUAL "GLFW" OR LIBRW_PLATFORM STREQUAL "WGPU"))
+    find_package(glfw3 REQUIRED)
+endif()
+
 # ── Main project ──────────────────────────────────────────────────────────────
 add_subdirectory(src)
 
@@ -193,6 +208,8 @@ if(${PROJECT}_INSTALL)
             set(os "-win")
         elseif(APPLE)
             set(os "-apple")
+        elseif(CMAKE_SYSTEM_NAME MATCHES "BSD|DragonFly")
+            set(os "-bsd")
         elseif(UNIX)
             set(os "-linux")
         elseif(NINTENDO_SWITCH)
