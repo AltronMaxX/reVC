@@ -47,7 +47,7 @@ jobs:
               openal-soft mpg123 \
               libX11 libXrandr libXinerama libXcursor libXi libXext \
               wayland libxkbcommon libepoll-shim \
-              evdev-proto
+              evdev-proto libglvnd
           run: |
             cmake -B build -G Ninja \
               -DCMAKE_BUILD_TYPE=${{ matrix.buildtype }} \
