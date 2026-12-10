@@ -1,10 +1,19 @@
-name: reVC linux cmake wgpu
+name: reVC linux cmake
 
 on:
   pull_request:
   push:
+    branches: [miami]
   release:
     types: published
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   mod-runtimes:
@@ -25,18 +34,21 @@ jobs:
   build:
     needs: mod-runtimes
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
+        platform: [GL3, WGPU]
         buildtype: [Debug, Release]
-        discord: [OFF, ON]
+        discord: ["OFF", "ON"]
 
-    name: "WGPU | ${{ matrix.buildtype }}${{ matrix.discord == 'ON' && ' | discord' || '' }}"
+    name: "${{ matrix.platform }} | ${{ matrix.buildtype }}${{ matrix.discord == 'ON' && ' | discord' || '' }}"
 
     steps:
       - uses: actions/checkout@v6
         with:
           submodules: recursive
+          persist-credentials: false
 
       - name: Install Dependencies
         run: |
@@ -45,7 +57,6 @@ jobs:
             cmake \
             ninja-build \
             libopenal-dev \
-            libsndfile1-dev \
             libmpg123-dev \
             libgl1-mesa-dev \
             libx11-dev \
@@ -60,21 +71,30 @@ jobs:
 
       - name: Configure (CMake)
         run: |
+          if [ "${{ matrix.platform }}" = "GL3" ]; then
+            RENDERER="-DLIBRW_PLATFORM=GL3 -DLIBRW_GL3_GFXLIB=GLFW -DREVC_INSTALL=ON"
+          else
+            RENDERER="-DLIBRW_PLATFORM=WGPU"
+          fi
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=${{ matrix.buildtype }} \
             -DREVC_VENDORED_LIBRW=ON \
             -DREVC_AUDIO=OAL \
             -DREVC_WITH_MODLOADER=ON \
             -DREVC_WITH_DISCORD_RPC=${{ matrix.discord }} \
-            -DLIBRW_PLATFORM=WGPU
+            $RENDERER
 
       - name: Build
         run: cmake --build build --parallel
-
       - name: Collect artifact name
         id: artname
         run: |
-          echo "name=reVC_${{ matrix.buildtype }}_linux-amd64-wgpu-glfw-oal${{ matrix.discord == 'ON' && '-discord' || '' }}" >> "$GITHUB_OUTPUT"
+          case "${{ matrix.platform }}" in
+            GL3)  RENDERER="gl3-glfw"; SUFFIX="-drpc" ;;
+            WGPU) RENDERER="wgpu-glfw"; SUFFIX="-discord" ;;
+          esac
+          if [ "${{ matrix.discord }}" = "OFF" ]; then SUFFIX=""; fi
+          echo "name=reVC_${{ matrix.buildtype }}_linux-amd64-${RENDERER}-oal${SUFFIX}" >> "$GITHUB_OUTPUT"
 
       - name: Move binary to gamefiles
         run: |

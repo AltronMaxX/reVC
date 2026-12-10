@@ -1,0 +1,73 @@
+name: reVC freebsd cmake wgpu
+
+on:
+  pull_request:
+  push:
+    branches: [miami]
+  release:
+    types: published
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        buildtype: [Debug, Release]
+        discord: ["OFF", "ON"]
+
+    name: "WGPU | ${{ matrix.buildtype }}${{ matrix.discord == 'ON' && ' | discord' || '' }}"
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Build in FreeBSD VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "15"
+          copyback: true
+          prepare: |
+            # wgpu-native is too fresh for the quarterly pkg repo, use latest.
+            mkdir -p /etc/pkg
+            printf 'FreeBSD: { url: "pkg+http://pkg.FreeBSD.org/${ABI}/latest" }\n' > /etc/pkg/FreeBSD.conf
+            pkg update -f
+            pkg install -y cmake ninja pkgconf git \
+              wgpu-native \
+              openal-soft mpg123 \
+              libX11 libXrandr libXinerama libXcursor libXi libXext \
+              wayland libxkbcommon libepoll-shim
+          run: |
+            cmake -B build -G Ninja \
+              -DCMAKE_BUILD_TYPE=${{ matrix.buildtype }} \
+              -DREVC_VENDORED_LIBRW=ON \
+              -DREVC_AUDIO=OAL \
+              -DREVC_WITH_MODLOADER=ON \
+              -DREVC_WITH_DISCORD_RPC=${{ matrix.discord }} \
+              -DLIBRW_PLATFORM=WGPU \
+              -DLIBRW_WGPU_SYSTEM=ON
+            cmake --build build --parallel
+            find build -name reVC -type f -exec cp {} ./gamefiles/ \;
+            cp /usr/local/lib/libwgpu_native.so ./gamefiles/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: reVC_${{ matrix.buildtype }}_freebsd-amd64-wgpu-glfw-oal${{ matrix.discord == 'ON' && '-discord' || '' }}
+          path: |
+            ./gamefiles/
+            !./gamefiles/.git
+            !./gamefiles/.git/**
+          include-hidden-files: true
+          if-no-files-found: error

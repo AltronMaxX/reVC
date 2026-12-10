@@ -3,8 +3,17 @@ name: reVC windows premake wgpu
 on:
   pull_request:
   push:
+    branches: [miami]
   release:
     types: published
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 env:
   GLFW_BASE: "glfw-3.4.bin.WIN64"
@@ -35,11 +44,12 @@ jobs:
   build:
     needs: mod-runtimes
     runs-on: windows-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         buildtype: [Debug, Release]
-        discord: [OFF, ON]
+        discord: ["OFF", "ON"]
 
     name: "WGPU | ${{ matrix.buildtype }}${{ matrix.discord == 'ON' && ' | discord' || '' }}"
 
@@ -52,6 +62,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           submodules: recursive
+          persist-credentials: false
 
       - name: Download glfw
         run: Invoke-WebRequest -Uri "${{ env.GLFW_URL }}" -OutFile "${{ env.GLFW_FILE }}"
