@@ -1,0 +1,63 @@
+name: reVC macos cmake
+
+on:
+  pull_request:
+  push:
+    branches: [miami]
+  release:
+    types: published
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        buildtype: [Debug, Release]
+
+    name: "GL3 | ${{ matrix.buildtype }} | arm64"
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install Dependencies
+        run: brew install ninja pkgconf openal-soft mpg123
+
+      - name: Configure (CMake)
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ matrix.buildtype }} \
+            -DREVC_VENDORED_LIBRW=ON \
+            -DREVC_AUDIO=OAL \
+            -DLIBRW_PLATFORM=GL3 \
+            -DLIBRW_GL3_GFXLIB=GLFW
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Move binary to gamefiles
+        run: |
+          find build -name reVC -type f -perm -u+x -exec cp {} ./gamefiles/ \;
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: reVC_${{ matrix.buildtype }}_macos-arm64-gl3-glfw-oal
+          path: |
+            ./gamefiles/
+            !./gamefiles/.git
+            !./gamefiles/.git/**
+          include-hidden-files: true
+          if-no-files-found: error
