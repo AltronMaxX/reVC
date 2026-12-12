@@ -187,6 +187,7 @@ namespace rw
                 ext->stagingSize = 0;
                 ext->lockSavedTexture = nullptr;
                 ext->numLevels = 1;
+                ext->compressed = false;
 
                 // A zero-size raster allocates no backing texture; it becomes a
                 // sub-raster of another via Raster::subRaster(), which only takes
@@ -412,6 +413,7 @@ namespace rw
             if (!ext->texture)
                 ensureTextureRaster(raster);
             if (!ext->texture) return nullptr;
+            if (ext->compressed) return nullptr; // BC texture: no CPU copy
 
             ext->lockLevel = level;
             ext->lockMode = lockMode;
@@ -748,14 +750,115 @@ namespace rw
             ext->view = view;
             ext->bindGroup = bindGroup;
             ext->numLevels = numLevels;
+            ext->compressed = false;
             return 1;
+        }
+
+        static WGPUTextureFormat bcFormat(int32 dxt)
+        {
+            switch (dxt)
+            {
+            case 1: return WGPUTextureFormat_BC1RGBAUnorm;
+            case 3: return WGPUTextureFormat_BC2RGBAUnorm;
+            case 5: return WGPUTextureFormat_BC3RGBAUnorm;
+            }
+            return WGPUTextureFormat_Undefined;
+        }
+
+        bool rasterCompressedBegin(Raster* raster, int32 dxt, int32 numLevels)
+        {
+            if (!raster || wgpuRasterOffset == 0 || !wgpuGlobals.bcSupported) return false;
+            WGPUTextureFormat fmt = bcFormat(dxt);
+            int32 w = raster->width, h = raster->height;
+            if (fmt == WGPUTextureFormat_Undefined || w <= 0 || h <= 0 || (w & 3) || (h & 3))
+                return false; // BC needs a block aligned base level
+            int32 maxLevels = 1;
+            for (int32 m = w > h ? w : h; m > 1; m >>= 1) maxLevels++;
+            if (numLevels < 1) numLevels = 1;
+            if (numLevels > maxLevels) numLevels = maxLevels;
+
+            WGPUTextureDescriptor texDesc = {};
+            texDesc.label = WGPU_STR("raster texture BC");
+            texDesc.size = {(uint32_t)w, (uint32_t)h, 1};
+            texDesc.format = fmt;
+            texDesc.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
+            texDesc.dimension = WGPUTextureDimension_2D;
+            texDesc.mipLevelCount = (uint32_t)numLevels;
+            texDesc.sampleCount = 1;
+            WGPUTexture texture = wgpuCreateTextureChecked(&texDesc);
+            if (!texture) return false;
+
+            WGPUTextureViewDescriptor viewDesc = {};
+            viewDesc.format = fmt;
+            viewDesc.dimension = WGPUTextureViewDimension_2D;
+            viewDesc.aspect = WGPUTextureAspect_All;
+            viewDesc.baseMipLevel = 0;
+            viewDesc.mipLevelCount = (uint32_t)numLevels;
+            viewDesc.arrayLayerCount = 1;
+            WGPUTextureView view = wgpuTextureCreateView(texture, &viewDesc);
+
+            WGPUBindGroup bindGroup = nullptr;
+            if (s_im2dText.bindGroupLayout)
+            {
+                WGPUBindGroupEntry bgEntries[3] = {};
+                bgEntries[0].binding = 0;
+                bgEntries[0].buffer = s_im2d.uniformBuf;
+                bgEntries[0].offset = 0;
+                bgEntries[0].size = 16;
+                bgEntries[1].binding = 1;
+                bgEntries[1].textureView = view;
+                bgEntries[2].binding = 2;
+                bgEntries[2].sampler = s_im2dText.sampler;
+                WGPUBindGroupDescriptor bgDesc = {};
+                bgDesc.label = WGPU_STR("raster bg BC");
+                bgDesc.layout = s_im2dText.bindGroupLayout;
+                bgDesc.entryCount = 3;
+                bgDesc.entries = bgEntries;
+                bindGroup = wgpuDeviceCreateBindGroup(wgpuGlobals.device, &bgDesc);
+            }
+
+            WGPURaster* ext = GETWGPURASTEREXT(raster);
+            if (ext->bindGroup) wgpuBindGroupRelease(ext->bindGroup);
+            if (ext->view) { wgpuForgetTextureView(ext->view); wgpuTextureViewRelease(ext->view); }
+            if (ext->texture) wgpuTextureRelease(ext->texture);
+            ext->texture = texture;
+            ext->view = view;
+            ext->bindGroup = bindGroup;
+            ext->numLevels = numLevels;
+            ext->compressed = true;
+            raster->stride = 0;
+            return true;
+        }
+
+        void rasterCompressedLevel(Raster* raster, int32 dxt, int32 level, const uint8* data)
+        {
+            if (!raster || !data || wgpuRasterOffset == 0) return;
+            WGPURaster* ext = GETWGPURASTEREXT(raster);
+            if (!ext->texture || !ext->compressed || level >= ext->numLevels) return;
+
+            int32 lw = raster->width >> level; if (lw < 1) lw = 1;
+            int32 lh = raster->height >> level; if (lh < 1) lh = 1;
+            uint32 bw = (uint32_t)(lw + 3) / 4, bh = (uint32_t)(lh + 3) / 4;
+            uint32 blk = dxt == 1 ? 8 : 16;
+
+            WGPUTexelCopyTextureInfo dst = {};
+            dst.texture = ext->texture;
+            dst.mipLevel = (uint32_t)level;
+            dst.aspect = WGPUTextureAspect_All;
+            WGPUTexelCopyBufferLayout layout = {};
+            layout.offset = 0;
+            layout.bytesPerRow = bw * blk;
+            layout.rowsPerImage = bh;
+            // physical (block aligned) extent of the mip level
+            WGPUExtent3D size = {bw * 4, bh * 4, 1};
+            wgpuQueueWriteTexture(wgpuGlobals.queue, &dst, data, (size_t)bw * bh * blk, &layout, &size);
         }
 
         Image* rasterToImage(Raster* raster)
         {
             if (!raster || wgpuRasterOffset == 0) return nullptr;
             WGPURaster* ext = GETWGPURASTEREXT(raster);
-            if (!ext || !ext->texture) return nullptr;
+            if (!ext || !ext->texture || ext->compressed) return nullptr;
 
             uint32 w = (uint32_t)raster->width;
             uint32 h = (uint32_t)raster->height;

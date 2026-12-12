@@ -153,6 +153,7 @@ fn DoDynamicLight(V: vec3<f32>, N: vec3<f32>) -> vec3<f32> {
             uint32 stagingSize;
             WGPUTexture lockSavedTexture;
             int32 numLevels;
+            bool compressed; // BC1/2/3 texture: no CPU lock/readback
         };
 
         struct Im2DPipeCache
@@ -340,6 +341,13 @@ fn DoDynamicLight(V: vec3<f32>, N: vec3<f32>) -> vec3<f32> {
         // Cached bind groups hold a reference to their texture views, and so keep the
         // texture memory alive. Drop every cached entry that uses `view` before the
         // raster releases it (rasterDestroy), or streaming leaks textures until VRAM runs out.
+        // Compressed (DXT1/3/5 -> BC1/2/3) upload, used by the d3d->wgpu texture
+        // conversion. Begin creates the texture (+view+bind group); the level
+        // data is the raw DXT blocks. Begin returns false when BC is
+        // unsupported, the size isn't block aligned, or the GPU is out of memory.
+        bool rasterCompressedBegin(Raster* raster, int32 dxt, int32 numLevels);
+        void rasterCompressedLevel(Raster* raster, int32 dxt, int32 level, const uint8* data);
+
         void wgpuForgetTextureView(WGPUTextureView view);
         void wgpuObjForgetView(WGPUTextureView view);
         void wgpuSkinForgetView(WGPUTextureView view);

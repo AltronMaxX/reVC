@@ -2252,16 +2252,28 @@ struct VSOut {
                     wgpuGlobals.adapter,
                     (WGPUFeatureName)WGPUNativeFeature_TextureAdapterSpecificFormatFeatures);
             }
-            WGPUFeatureName requiredFeature = (WGPUFeatureName)WGPUNativeFeature_TextureAdapterSpecificFormatFeatures;
+            // BC1/2/3 sampling: every desktop Vulkan driver (NVIDIA, Mesa radv/anv/
+            // lavapipe) has it; mobile GPUs may not, in which case DXT textures
+            // keep being decoded to RGBA8.
+            bool hasBCFeature = wgpuGlobals.adapter &&
+                wgpuAdapterHasFeature(wgpuGlobals.adapter, WGPUFeatureName_TextureCompressionBC);
+            WGPUFeatureName requiredFeatures[2];
+            size_t requiredFeatureCount = 0;
+            if (hasMsaaFeature)
+                requiredFeatures[requiredFeatureCount++] =
+                    (WGPUFeatureName)WGPUNativeFeature_TextureAdapterSpecificFormatFeatures;
+            if (hasBCFeature)
+                requiredFeatures[requiredFeatureCount++] = WGPUFeatureName_TextureCompressionBC;
             WGPUDeviceDescriptor devDesc = {};
             devDesc.label = WGPU_STR("librw Device");
             devDesc.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowSpontaneous;
             devDesc.deviceLostCallbackInfo.callback = onDeviceLost;
             devDesc.uncapturedErrorCallbackInfo.callback = onUncapturedError;
-            if (hasMsaaFeature) {
-                devDesc.requiredFeatureCount = 1;
-                devDesc.requiredFeatures = &requiredFeature;
+            if (requiredFeatureCount) {
+                devDesc.requiredFeatureCount = requiredFeatureCount;
+                devDesc.requiredFeatures = requiredFeatures;
             }
+            wgpuGlobals.bcSupported = hasBCFeature;
             // NOTE: We no longer hardcode maxSupportedSamples here — it's set
             // AFTER device creation via probeMaxSupportedSamples(), which actually
             // attempts to create 1x1 textures with each candidate sample count
@@ -2277,10 +2289,11 @@ struct VSOut {
             {
                 // If requesting the feature failed (e.g. driver glitch), retry
                 // without it. The probe below will figure out the actual max.
-                if (hasMsaaFeature) {
-                    fprintf(stderr, "[wgpu] device request with TextureAdapterSpecificFormatFeatures failed, retrying without\n");
+                if (requiredFeatureCount) {
+                    fprintf(stderr, "[wgpu] device request with optional features failed, retrying without\n");
                     devDesc.requiredFeatureCount = 0;
                     devDesc.requiredFeatures = nullptr;
+                    wgpuGlobals.bcSupported = false;
                     wgpuGlobals.device = requestDeviceSync(wgpuGlobals.instance, wgpuGlobals.adapter, &devDesc);
                 }
                 if (!wgpuGlobals.device) {

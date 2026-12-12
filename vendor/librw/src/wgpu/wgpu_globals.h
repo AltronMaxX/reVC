@@ -71,6 +71,9 @@ namespace rw::wgpu
         // the device may expose [1, 2, 4, 8] (and occasionally 16). Set once
         // during device init; DEVICESETMULTISAMPLINGLEVELS clamps to it.
         uint32 maxSupportedSamples = 4;
+        // texture-compression-bc enabled on the device: DXT1/3/5 textures are
+        // uploaded as BC1/2/3 instead of being decoded to RGBA8 (4-8x less VRAM).
+        bool bcSupported = false;
     };
 
     extern WGPUGlobals wgpuGlobals;
