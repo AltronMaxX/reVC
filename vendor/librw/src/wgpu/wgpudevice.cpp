@@ -896,6 +896,78 @@ struct VSOut {
             s_boundPipeline = p;
         }
 
+        // ---- Checked resource creation -------------------------------------
+        static std::atomic<int> s_scopeDone;
+        static std::atomic<int> s_scopeErr;
+        static uint32 s_createFailures;
+
+        static void onScopePopped(WGPUPopErrorScopeStatus status, WGPUErrorType type,
+                                  WGPUStringView message, void*, void*)
+        {
+            (void)message;
+            if (status == WGPUPopErrorScopeStatus_Success && type != WGPUErrorType_NoError)
+                s_scopeErr.fetch_add(1, std::memory_order_acq_rel);
+            s_scopeDone.fetch_add(1, std::memory_order_acq_rel);
+        }
+
+        static void scopesBegin(void)
+        {
+            s_scopeDone.store(0, std::memory_order_release);
+            s_scopeErr.store(0, std::memory_order_release);
+            wgpuDevicePushErrorScope(wgpuGlobals.device, WGPUErrorFilter_Validation);
+            wgpuDevicePushErrorScope(wgpuGlobals.device, WGPUErrorFilter_OutOfMemory);
+        }
+
+        // true if nothing failed inside the scopes
+        static bool scopesEnd(void)
+        {
+            WGPUPopErrorScopeCallbackInfo ci = {};
+            ci.mode = WGPUCallbackMode_AllowSpontaneous;
+            ci.callback = onScopePopped;
+            wgpuDevicePopErrorScope(wgpuGlobals.device, ci);
+            wgpuDevicePopErrorScope(wgpuGlobals.device, ci);
+            auto t0 = std::chrono::steady_clock::now();
+            while (s_scopeDone.load(std::memory_order_acquire) < 2)
+            {
+                wgpuInstanceProcessEvents(wgpuGlobals.instance);
+                if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(2))
+                    return true; // no verdict; keep the resource
+            }
+            return s_scopeErr.load(std::memory_order_acquire) == 0;
+        }
+
+        static void noteCreateFailure(const char* what, const char* label, uint64_t bytes)
+        {
+            s_createFailures++;
+            // log the first few, then every 256th
+            if (s_createFailures <= 8 || (s_createFailures & 0xFF) == 0)
+                fprintf(stderr, "[wgpu] %s '%s' (%llu bytes) failed (GPU out of memory?), "
+                        "resource skipped [%u failures]\n", what, label ? label : "",
+                        (unsigned long long)bytes, s_createFailures);
+        }
+
+        WGPUBuffer wgpuCreateBufferChecked(const WGPUBufferDescriptor* desc)
+        {
+            scopesBegin();
+            WGPUBuffer b = wgpuDeviceCreateBuffer(wgpuGlobals.device, desc);
+            if (scopesEnd() && b)
+                return b;
+            if (b) wgpuBufferRelease(b);
+            noteCreateFailure("buffer", nullptr, desc->size);
+            return nullptr;
+        }
+
+        WGPUTexture wgpuCreateTextureChecked(const WGPUTextureDescriptor* desc)
+        {
+            scopesBegin();
+            WGPUTexture t = wgpuDeviceCreateTexture(wgpuGlobals.device, desc);
+            if (scopesEnd() && t)
+                return t;
+            if (t) wgpuTextureRelease(t);
+            noteCreateFailure("texture", nullptr, (uint64_t)desc->size.width * desc->size.height * 4);
+            return nullptr;
+        }
+
         void passSetVertexBuffer0(WGPUBuffer b)
         {
             if (b == s_boundVertexBuffer)

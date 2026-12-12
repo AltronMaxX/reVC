@@ -137,7 +137,9 @@ namespace rw
             texDesc.dimension = WGPUTextureDimension_2D;
             texDesc.mipLevelCount = (uint32_t)numLevels;
             texDesc.sampleCount = 1;
-            ext->texture = wgpuDeviceCreateTexture(dev, &texDesc);
+            ext->texture = wgpuCreateTextureChecked(&texDesc);
+            if (!ext->texture)
+                return; // GPU OOM: leave view/bindGroup null, consumers fall back
 
             WGPUTextureViewDescriptor viewDesc = {};
             viewDesc.format = WGPUTextureFormat_RGBA8Unorm;
@@ -658,7 +660,18 @@ namespace rw
             texDesc.dimension = WGPUTextureDimension_2D;
             texDesc.mipLevelCount = (uint32_t)numLevels;
             texDesc.sampleCount = 1;
-            WGPUTexture texture = wgpuDeviceCreateTexture(dev, &texDesc);
+            WGPUTexture texture = wgpuCreateTextureChecked(&texDesc);
+            if (!texture)
+            {
+                // GPU OOM: drop any pre-allocated texture and leave the raster
+                // without one; consumers fall back to the default texture.
+                delete[] pixels;
+                WGPURaster* e = GETWGPURASTEREXT(raster);
+                if (e->bindGroup) { wgpuBindGroupRelease(e->bindGroup); e->bindGroup = nullptr; }
+                if (e->view) { wgpuForgetTextureView(e->view); wgpuTextureViewRelease(e->view); e->view = nullptr; }
+                if (e->texture) { wgpuTextureRelease(e->texture); e->texture = nullptr; }
+                return 1;
+            }
 
             // Upload base level, then generate + upload the mip chain (2x2 box filter).
             // WGPU has no automatic mipmap generation and the object/skin samplers enable

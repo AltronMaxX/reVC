@@ -1103,6 +1103,8 @@ fn DoFog(w : f32) -> f32 {
             for (uint32 i = 0; i < header->numMeshes; i++)
             {
                 WGPUInstanceData* inst = &header->inst[i];
+                if (!inst->vertexBuffer || !inst->indexBuffer)
+                    continue; // creation failed (GPU OOM)
                 Material* mat = inst->material;
                 statNoteGeometry(header);
 

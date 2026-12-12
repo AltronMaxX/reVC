@@ -315,6 +315,13 @@ fn DoDynamicLight(V: vec3<f32>, N: vec3<f32>) -> vec3<f32> {
         void passSetVertexBuffer0(WGPUBuffer b);
         void passSetIndexBufferU16(WGPUBuffer b);
         void passBindCacheReset(void);
+
+        // Buffer/texture creation guarded by Validation+OutOfMemory error scopes.
+        // Return nullptr (and log) instead of an invalid handle when the GPU is out
+        // of memory, so callers can skip the resource rather than let a follow-on
+        // call on a dead handle panic wgpu-native inside wgpuQueueSubmit.
+        WGPUBuffer wgpuCreateBufferChecked(const WGPUBufferDescriptor* desc);
+        WGPUTexture wgpuCreateTextureChecked(const WGPUTextureDescriptor* desc);
         void mat4Mult(float* dst, const float* a, const float* b);
         WGPUDepthStencilState makeDepthState(bool write);
         WGPUBlendState makeAlphaBlend(void);

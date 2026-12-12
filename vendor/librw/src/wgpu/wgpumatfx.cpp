@@ -593,6 +593,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             for (uint32 i = 0; i < header->numMeshes; i++)
             {
                 WGPUInstanceData* inst = &header->inst[i];
+                if (!inst->vertexBuffer || !inst->indexBuffer)
+                    continue; // creation failed (GPU OOM)
                 Material* mat = inst->material;
 
                 // material colour / surface lighting coefficients
