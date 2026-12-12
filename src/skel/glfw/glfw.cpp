@@ -19,6 +19,7 @@ long _dwOperatingSystemVersion;
 #ifndef __SWITCH__
 #if defined(__APPLE__)
 #include <mach/mach_host.h>
+#include <mach-o/dyld.h>
 #include <sys/sysctl.h>
 #elif defined(__FreeBSD__)
 #include <sys/types.h>
