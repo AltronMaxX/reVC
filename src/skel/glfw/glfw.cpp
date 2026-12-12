@@ -1385,6 +1385,10 @@ _InputInitialiseMouse(bool exclusive)
 	// Disabled = keep cursor centered and hide
 	lastCursorMode = exclusive ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_HIDDEN;
 	glfwSetInputMode(PSGLOBAL(window), GLFW_CURSOR, lastCursorMode);
+	// A disabled cursor is captured by the window. Moving it there doesn't report a
+	// cursor enter on every platform (macOS), so don't wait for one.
+	if(exclusive)
+		PSGLOBAL(cursorIsInWindow) = TRUE;
 	return 0;
 }
 
@@ -1428,6 +1432,9 @@ psPostRWinit(void)
 	glfwSetScrollCallback(PSGLOBAL(window), scrollCB);
 	glfwSetCursorPosCallback(PSGLOBAL(window), cursorCB);
 	glfwSetCursorEnterCallback(PSGLOBAL(window), cursorEnterCB);
+	// GLFW only reports changes. On macOS no enter event arrives when the window opens
+	// under the cursor, so mouse input stayed off until the window was minimized and restored.
+	PSGLOBAL(cursorIsInWindow) = glfwGetWindowAttrib(PSGLOBAL(window), GLFW_HOVERED) == GLFW_TRUE;
 #endif
 	glfwSetWindowIconifyCallback(PSGLOBAL(window), windowIconifyCB);
 	glfwSetWindowFocusCallback(PSGLOBAL(window), windowFocusCB);
