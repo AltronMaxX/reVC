@@ -651,6 +651,20 @@ fn fs_main(f : VsOut) -> @location(0) vec4<f32> {
             s_im3dBGCount = 0;
         }
 
+        void
+        wgpuIm3DForgetView(WGPUTextureView view)
+        {
+            int n = 0;
+            for (int i = 0; i < s_im3dBGCount; i++)
+            {
+                if (s_im3dBGs[i].view == view)
+                    wgpuBindGroupRelease(s_im3dBGs[i].bg);
+                else
+                    s_im3dBGs[n++] = s_im3dBGs[i];
+            }
+            s_im3dBGCount = n;
+        }
+
         // Build a bind group for the given texture view. Binds the uniform ring at
         // binding 0 (dynamic offset supplied at draw time), or `sceneOverride` when
         // the ring was exhausted this frame (P0-2 fallback).

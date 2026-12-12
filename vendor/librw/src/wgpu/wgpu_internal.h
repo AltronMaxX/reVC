@@ -153,6 +153,7 @@ fn DoDynamicLight(V: vec3<f32>, N: vec3<f32>) -> vec3<f32> {
             uint32 stagingSize;
             WGPUTexture lockSavedTexture;
             int32 numLevels;
+            bool compressed; // BC1/2/3 texture: no CPU lock/readback
         };
 
         struct Im2DPipeCache
@@ -315,6 +316,13 @@ fn DoDynamicLight(V: vec3<f32>, N: vec3<f32>) -> vec3<f32> {
         void passSetVertexBuffer0(WGPUBuffer b);
         void passSetIndexBufferU16(WGPUBuffer b);
         void passBindCacheReset(void);
+
+        // Buffer/texture creation guarded by Validation+OutOfMemory error scopes.
+        // Return nullptr (and log) instead of an invalid handle when the GPU is out
+        // of memory, so callers can skip the resource rather than let a follow-on
+        // call on a dead handle panic wgpu-native inside wgpuQueueSubmit.
+        WGPUBuffer wgpuCreateBufferChecked(const WGPUBufferDescriptor* desc);
+        WGPUTexture wgpuCreateTextureChecked(const WGPUTextureDescriptor* desc);
         void mat4Mult(float* dst, const float* a, const float* b);
         WGPUDepthStencilState makeDepthState(bool write);
         WGPUBlendState makeAlphaBlend(void);
@@ -329,6 +337,23 @@ fn DoDynamicLight(V: vec3<f32>, N: vec3<f32>) -> vec3<f32> {
         uint32 wgpuUniformAlloc(const void* data, uint32 size);
         WGPUBuffer wgpuUniformRingBuffer(void);
         uint32 wgpuUniformRingGeneration(void);
+
+        // Cached bind groups hold a reference to their texture views, and so keep the
+        // texture memory alive. Drop every cached entry that uses `view` before the
+        // raster releases it (rasterDestroy), or streaming leaks textures until VRAM runs out.
+        // Compressed (DXT1/3/5 -> BC1/2/3) upload, used by the d3d->wgpu texture
+        // conversion. Begin creates the texture (+view+bind group); the level
+        // data is the raw DXT blocks. Begin returns false when BC is
+        // unsupported, the size isn't block aligned, or the GPU is out of memory.
+        bool rasterCompressedBegin(Raster* raster, int32 dxt, int32 numLevels);
+        void rasterCompressedLevel(Raster* raster, int32 dxt, int32 level, const uint8* data);
+
+        void wgpuForgetTextureView(WGPUTextureView view);
+        void wgpuObjForgetView(WGPUTextureView view);
+        void wgpuSkinForgetView(WGPUTextureView view);
+        void wgpuMatFXForgetView(WGPUTextureView view);
+        void wgpuCustomForgetView(WGPUTextureView view);
+        void wgpuIm3DForgetView(WGPUTextureView view);
 
         // Geometry ring (wgpudevice.cpp): per-frame vertex/index sub-allocations for
         // the immediate-mode draws (im2d/im3d), bound at an offset — replaces a buffer

@@ -18,6 +18,8 @@
 #define PLUGIN_ID 0
 
 #include <unordered_map>
+#include <vector>
+#include <algorithm>
 #include <functional>
 #include <new>
 
@@ -744,6 +746,27 @@ fn DoFog(w : f32) -> f32 {
             return *slot;
         }
 
+        // Live shaders, so wgpuCustomForgetView can reach every bgMap.
+        static std::vector<ObjShader*> s_objShaders;
+
+        void
+        wgpuCustomForgetView(WGPUTextureView view)
+        {
+            for (ObjShader* sh : s_objShaders)
+            {
+                for (auto it = sh->bgMap.begin(); it != sh->bgMap.end();)
+                {
+                    if (it->first.v0 == view || it->first.v1 == view)
+                    {
+                        wgpuBindGroupRelease(it->second);
+                        it = sh->bgMap.erase(it);
+                    }
+                    else
+                        ++it;
+                }
+            }
+        }
+
         static ObjShader*
         createObjShaderCommon(const char* bodyWGSL, bool skinned)
         {
@@ -796,6 +819,7 @@ fn DoFog(w : f32) -> f32 {
             sh->playout = wgpuDeviceCreatePipelineLayout(dev, &pld);
             sh->pc.shader = mod; // (P1-6) Im2DPipeCache setup — memset zeroed it
             sh->pc.playout = sh->playout;
+            s_objShaders.push_back(sh);
             return sh;
         }
 
@@ -816,6 +840,8 @@ fn DoFog(w : f32) -> f32 {
         {
             if (sh == nil)
                 return;
+            s_objShaders.erase(std::remove(s_objShaders.begin(), s_objShaders.end(), sh),
+                               s_objShaders.end());
             imPipeCacheRelease(&sh->pc); // (P1-6)
             for (auto& kv : sh->bgMap)
                 wgpuBindGroupRelease(kv.second);
@@ -1077,6 +1103,8 @@ fn DoFog(w : f32) -> f32 {
             for (uint32 i = 0; i < header->numMeshes; i++)
             {
                 WGPUInstanceData* inst = &header->inst[i];
+                if (!inst->vertexBuffer || !inst->indexBuffer)
+                    continue; // creation failed (GPU OOM)
                 Material* mat = inst->material;
                 statNoteGeometry(header);
 

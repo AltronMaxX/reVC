@@ -87,6 +87,16 @@ namespace rw
             s_skinBindGroups.clear();
         }
 
+        void
+        wgpuSkinForgetView(WGPUTextureView view)
+        {
+            auto it = s_skinBindGroups.find(view);
+            if (it == s_skinBindGroups.end())
+                return;
+            wgpuBindGroupRelease(it->second);
+            s_skinBindGroups.erase(it);
+        }
+
 #define SKIN_BG_CACHE_MAX 512
 
         static WGPUBindGroup
@@ -583,8 +593,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     }
             }
 
-            header->sharedVbo = wgpuDeviceCreateBuffer(wgpuGlobals.device, &vbDesc);
-            wgpuQueueWriteBuffer(wgpuGlobals.queue, header->sharedVbo, 0, vertexData, vbDesc.size);
+            header->sharedVbo = wgpuCreateBufferChecked(&vbDesc);
+            if (header->sharedVbo)
+                wgpuQueueWriteBuffer(wgpuGlobals.queue, header->sharedVbo, 0, vertexData, vbDesc.size);
 
             for (uint32 i = 0; i < header->numMeshes; i++)
             {
@@ -602,14 +613,17 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 ibDesc.usage = WGPUBufferUsage_Index | WGPUBufferUsage_CopyDst;
                 ibDesc.size = ibAlignedBytes;
                 ibDesc.mappedAtCreation = false;
-                inst[i].indexBuffer = wgpuDeviceCreateBuffer(wgpuGlobals.device, &ibDesc);
+                inst[i].indexBuffer = header->sharedVbo ? wgpuCreateBufferChecked(&ibDesc) : nullptr;
 
-                uint8_t* tmpIdx = new uint8_t[ibAlignedBytes];
-                memcpy(tmpIdx, listIdx, ibDataBytes);
-                if (ibAlignedBytes > ibDataBytes)
-                    memset(tmpIdx + ibDataBytes, 0, ibAlignedBytes - ibDataBytes);
-                wgpuQueueWriteBuffer(wgpuGlobals.queue, inst[i].indexBuffer, 0, tmpIdx, ibAlignedBytes);
-                delete[] tmpIdx;
+                if (inst[i].indexBuffer)
+                {
+                    uint8_t* tmpIdx = new uint8_t[ibAlignedBytes];
+                    memcpy(tmpIdx, listIdx, ibDataBytes);
+                    if (ibAlignedBytes > ibDataBytes)
+                        memset(tmpIdx + ibDataBytes, 0, ibAlignedBytes - ibDataBytes);
+                    wgpuQueueWriteBuffer(wgpuGlobals.queue, inst[i].indexBuffer, 0, tmpIdx, ibAlignedBytes);
+                    delete[] tmpIdx;
+                }
                 if (listIdx != mesh[i].indices) delete[] listIdx;
 
                 inst[i].numIndices = listCount;
@@ -789,6 +803,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             for (uint32 i = 0; i < header->numMeshes; i++)
             {
                 WGPUInstanceData* inst = &header->inst[i];
+                if (!inst->vertexBuffer || !inst->indexBuffer)
+                    continue; // creation failed (GPU OOM)
                 Material* mat = inst->material;
 
                 if (mat)

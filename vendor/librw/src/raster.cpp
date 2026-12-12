@@ -460,6 +460,62 @@ d3d_to_gl3(rw::Raster *ras)
 #endif
 }
 
+#ifdef RW_WGPU
+namespace wgpu {
+bool rasterCompressedBegin(Raster *raster, int32 dxt, int32 numLevels);
+void rasterCompressedLevel(Raster *raster, int32 dxt, int32 level, const uint8 *data);
+}
+#endif
+
+// Keep DXT1/3/5 compressed (BC1/2/3) on the GPU instead of decoding to RGBA8.
+// Returns nil when that isn't possible; the caller then falls back to decoding.
+static rw::Raster*
+d3d_to_wgpu(rw::Raster *ras)
+{
+#ifdef RW_WGPU
+	using namespace rw;
+
+	int dxt = 0;
+	d3d::D3dRaster *d3dras = GETD3DRASTEREXT(ras);
+	if(d3dras->customFormat){
+		switch(d3dras->format){
+		case d3d::D3DFMT_DXT1: dxt = 1; break;
+		case d3d::D3DFMT_DXT3: dxt = 3; break;
+		case d3d::D3DFMT_DXT5: dxt = 5; break;
+		}
+	}
+	if(dxt == 0 || ras->width <= 0 || ras->height <= 0)
+		return nil;
+
+	int numLevels = ras->getNumLevels();
+	int32 blk = dxt == 1 ? 8 : 16;
+	for(int i = 0; i < numLevels; i++){
+		int32 lw = ras->width >> i, lh = ras->height >> i;
+		if(lw < 1) lw = 1;
+		if(lh < 1) lh = 1;
+		if(d3d::getLevelSize(ras, i) < ((lw+3)/4)*((lh+3)/4)*blk)
+			return nil;
+	}
+
+	Raster *newras = Raster::create(ras->width, ras->height, ras->depth,
+	                                ras->format | Raster::TEXTURE | Raster::DONTALLOCATE);
+	if(newras == nil)
+		return nil;
+	if(!wgpu::rasterCompressedBegin(newras, dxt, numLevels)){
+		newras->destroy();
+		return nil;
+	}
+	for(int i = 0; i < numLevels; i++){
+		uint8 *srcpx = ras->lock(i, Raster::LOCKREAD);
+		wgpu::rasterCompressedLevel(newras, dxt, i, srcpx);
+		ras->unlock(i);
+	}
+	return newras;
+#else
+	return nil;
+#endif
+}
+
 static rw::Raster*
 xbox_to_gl3(rw::Raster *ras)
 {
@@ -528,8 +584,13 @@ Raster::convertTexToCurrentPlatform(rw::Raster *ras)
 		}
 	}else if((ras->platform == PLATFORM_D3D8 || ras->platform == PLATFORM_D3D9) &&
 	         rw::platform == PLATFORM_WGPU){
-		// WGPU has no compressed-texture upload path: decode the (possibly DXT)
-		// d3d raster to RGBA via Image and let the wgpu driver build the texture
+		Raster *dxtras = d3d_to_wgpu(ras);
+		if(dxtras){
+			ras->destroy();
+			return dxtras;
+		}
+		// Not a DXT raster (or BC is unavailable): decode the d3d raster
+		// to RGBA via Image and let the wgpu driver build the texture
 		// (rasterFromImage generates its own box-filtered mip chain). This avoids
 		// the generic per-level lock loop below, which assumes a gl3-style CPU
 		// backing store the wgpu raster does not have.

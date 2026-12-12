@@ -468,6 +468,21 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             s_matfxBindGroups.clear();
         }
 
+        void
+        wgpuMatFXForgetView(WGPUTextureView view)
+        {
+            for (auto it = s_matfxBindGroups.begin(); it != s_matfxBindGroups.end();)
+            {
+                if (it->first.base == view || it->first.env == view)
+                {
+                    wgpuBindGroupRelease(it->second);
+                    it = s_matfxBindGroups.erase(it);
+                }
+                else
+                    ++it;
+            }
+        }
+
 #define MATFX_BG_CACHE_MAX 512
 
         static WGPUBindGroup
@@ -578,6 +593,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             for (uint32 i = 0; i < header->numMeshes; i++)
             {
                 WGPUInstanceData* inst = &header->inst[i];
+                if (!inst->vertexBuffer || !inst->indexBuffer)
+                    continue; // creation failed (GPU OOM)
                 Material* mat = inst->material;
 
                 // material colour / surface lighting coefficients
