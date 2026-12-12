@@ -330,6 +330,16 @@ fn DoDynamicLight(V: vec3<f32>, N: vec3<f32>) -> vec3<f32> {
         WGPUBuffer wgpuUniformRingBuffer(void);
         uint32 wgpuUniformRingGeneration(void);
 
+        // Cached bind groups hold a reference to their texture views, and so keep the
+        // texture memory alive. Drop every cached entry that uses `view` before the
+        // raster releases it (rasterDestroy), or streaming leaks textures until VRAM runs out.
+        void wgpuForgetTextureView(WGPUTextureView view);
+        void wgpuObjForgetView(WGPUTextureView view);
+        void wgpuSkinForgetView(WGPUTextureView view);
+        void wgpuMatFXForgetView(WGPUTextureView view);
+        void wgpuCustomForgetView(WGPUTextureView view);
+        void wgpuIm3DForgetView(WGPUTextureView view);
+
         // Geometry ring (wgpudevice.cpp): per-frame vertex/index sub-allocations for
         // the immediate-mode draws (im2d/im3d), bound at an offset — replaces a buffer
         // create + write per draw. 16-aligned; 0xFFFFFFFF = full this frame (caller

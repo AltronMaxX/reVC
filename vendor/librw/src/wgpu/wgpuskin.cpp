@@ -87,6 +87,16 @@ namespace rw
             s_skinBindGroups.clear();
         }
 
+        void
+        wgpuSkinForgetView(WGPUTextureView view)
+        {
+            auto it = s_skinBindGroups.find(view);
+            if (it == s_skinBindGroups.end())
+                return;
+            wgpuBindGroupRelease(it->second);
+            s_skinBindGroups.erase(it);
+        }
+
 #define SKIN_BG_CACHE_MAX 512
 
         static WGPUBindGroup

@@ -297,6 +297,16 @@ namespace rw
             return object;
         }
 
+        void wgpuForgetTextureView(WGPUTextureView view)
+        {
+            if (!view) return;
+            wgpuObjForgetView(view);
+            wgpuSkinForgetView(view);
+            wgpuMatFXForgetView(view);
+            wgpuCustomForgetView(view);
+            wgpuIm3DForgetView(view);
+        }
+
         void rasterDestroy(Raster* raster)
         {
             if (!raster || wgpuRasterOffset == 0) return;
@@ -323,6 +333,7 @@ namespace rw
             }
             if (ext->view)
             {
+                wgpuForgetTextureView(ext->view);
                 wgpuTextureViewRelease(ext->view);
                 ext->view = nullptr;
             }
@@ -718,7 +729,7 @@ namespace rw
             // Release any texture rasterCreate pre-allocated for this raster (e.g. the
             // d3d->wgpu convert path does Raster::create then setFromImage).
             if (ext->bindGroup) wgpuBindGroupRelease(ext->bindGroup);
-            if (ext->view) wgpuTextureViewRelease(ext->view);
+            if (ext->view) { wgpuForgetTextureView(ext->view); wgpuTextureViewRelease(ext->view); }
             if (ext->texture) wgpuTextureRelease(ext->texture);
             ext->texture = texture;
             ext->view = view;

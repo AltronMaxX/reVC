@@ -62,6 +62,16 @@ namespace rw
             s_objBindGroups.clear();
         }
 
+        void
+        wgpuObjForgetView(WGPUTextureView view)
+        {
+            auto it = s_objBindGroups.find(view);
+            if (it == s_objBindGroups.end())
+                return;
+            wgpuBindGroupRelease(it->second);
+            s_objBindGroups.erase(it);
+        }
+
 #define OBJ_BG_CACHE_MAX 512
 
         static WGPUBindGroup
