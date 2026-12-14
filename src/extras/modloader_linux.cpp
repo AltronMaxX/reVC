@@ -319,10 +319,13 @@ int32_t ModLoader_CdStreamRead(int32_t channel, void* buffer, uint32_t offset, u
 void ModLoader_OnRequestSpecialModel(uint32_t id, const char* name, uint32_t, uint32_t)
 {
     if (id >= NUMSTREAMINFO || !name) return;
-    const auto replacement = State().special.find(Lower(name));
-    if (replacement == State().special.end()) return;
-    State().models[(int)id] = replacement->second;
     CStreaming::ms_aInfoForModel[id].m_nextID = -1;
+    const auto replacement = State().special.find(Lower(name));
+    if (replacement == State().special.end()) {
+        State().models.erase((int)id);
+        return;
+    }
+    State().models[(int)id] = replacement->second;
 }
 
 #define NATIVE_PATH(name) const char* name(const char* path) { return Resolve(path); }
