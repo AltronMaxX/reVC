@@ -128,6 +128,20 @@ Microsoft recently discontinued its downloads of the DX9 SDK. You can download a
 **If you choose OpenAL on Windows** You must read [Running OpenAL build on Windows](https://github.com/AltronMaxX/reVC/wiki/Running-OpenAL-build-on-Windows).
 </details>
 
+<details><summary>macOS</summary>
+
+Install the dependencies with [Homebrew](https://brew.sh). OpenAL Soft is required, Apple's OpenAL framework doesn't work:
+```
+brew install cmake ninja pkgconf openal-soft mpg123
+```
+Then build with CMake (OpenGL 3 + GLFW):
+```
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLIBRW_PLATFORM=GL3 -DLIBRW_GL3_GFXLIB=GLFW
+cmake --build build --parallel
+```
+Copy `build/src/reVC` and the contents of `gamefiles/` into your GTA Vice City folder and start `reVC` from there.
+</details>
+
 > :information_source: premake has an `--lto` option if you want the project to be compiled with Link Time Optimization.
 
 > :information_source: There are various settings in [config.h](https://github.com/AltronMaxX/reVC/tree/miami/src/core/config.h), you may want to take a look there.

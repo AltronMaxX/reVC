@@ -1526,6 +1526,7 @@ static void
 showRaster(Raster *raster, uint32 flags)
 {
 #ifdef LIBRW_GLFW
+	bool restoreFramebuffer = false;
 	if(gameFramebuffer.fbo){
 		int width, height;
 		glfwGetFramebufferSize(glGlobals.window, &width, &height);
@@ -1537,7 +1538,10 @@ showRaster(Raster *raster, uint32 flags)
 			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 			glBlitFramebuffer(0, 0, gameFramebuffer.width, gameFramebuffer.height,
 			                  0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-			glBindFramebuffer(GL_FRAMEBUFFER, currentFramebuffer);
+			// Keep the default framebuffer bound until the buffers are swapped: macOS presents
+			// a black window if the game framebuffer is bound during glfwSwapBuffers().
+			glBindFramebuffer(GL_FRAMEBUFFER, 0);
+			restoreFramebuffer = true;
 			if(scissor) glEnable(GL_SCISSOR_TEST);
 		}
 	}
@@ -1563,6 +1567,8 @@ showRaster(Raster *raster, uint32 flags)
 	else
 		glfwSwapInterval(0);
 	glfwSwapBuffers(glGlobals.window);
+	if(restoreFramebuffer)
+		glBindFramebuffer(GL_FRAMEBUFFER, currentFramebuffer);
 #else
 	not implemented
 #endif
